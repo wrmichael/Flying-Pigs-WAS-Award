@@ -17,6 +17,12 @@ function fpwas_db() {
             throw new RuntimeException('Cannot create database directory: ' . $dir);
         }
     }
+    // Protect the database folder from web downloads: write a
+    // deny-all .htaccess into it if it has none. Best effort -
+    // a failure here must not break the database connection
+    // (e.g. the folder is above the web root, where no
+    // protection is needed, or the folder is read-only).
+    fpwas_protect_db_dir($dir);
     $pdo = new PDO('sqlite:' . FPWAS_DB_PATH);
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
@@ -27,6 +33,34 @@ function fpwas_db() {
     $pdo->exec('PRAGMA foreign_keys = ON');
     fpwas_create_schema($pdo);
     return $pdo;
+}
+
+// Write a deny-all .htaccess into a folder that holds the
+// award database (or a mail log), if the folder does not
+// already have one. Same directives as data/.htaccess:
+// Apache 2.4 "Require all denied", with the 2.2 "Deny from
+// all" fallback. Never overwrites an existing .htaccess,
+// and never throws: a folder above the web root does not
+// need it, and a failed write must not break the install or
+// the database connection. Returns true when a .htaccess is
+// present afterwards (pre-existing or just written).
+function fpwas_protect_db_dir($dir) {
+    $file = rtrim((string)$dir, "/\\") . '/.htaccess';
+    if (file_exists($file)) {
+        return true;
+    }
+    $content = "# Deny all web access to this folder.\n"
+        . "# The award database lives here - it must never be\n"
+        . "# downloadable from a browser. Moving it above the\n"
+        . "# public web folder is safer still.\n"
+        . "<IfModule mod_authz_core.c>\n"
+        . "  Require all denied\n"
+        . "</IfModule>\n"
+        . "<IfModule !mod_authz_core.c>\n"
+        . "  Order deny,allow\n"
+        . "  Deny from all\n"
+        . "</IfModule>\n";
+    return @file_put_contents($file, $content) !== false;
 }
 
 function fpwas_create_schema(PDO $pdo) {

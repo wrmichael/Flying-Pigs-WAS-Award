@@ -1,5 +1,5 @@
 FLYING PIGS WORKED ALL STATES (WAS) AWARD - PHP + SQLite
-Version 3
+Version 4
 Club station W8PIG - Flying Pigs International QRP Club
 ========================================================
 
@@ -16,32 +16,44 @@ password itself is never shown on screen and never kept in
 the database. They log QSOs (call, date, UTC, RSTs, KHz,
 mode, name, SPC, FP#, comment) by hand or by importing an
 ADIF file, and tick a Conf box once a QSO is confirmed. The
-logbook is the first thing on the page; below it are three
-tabs: "Map & Summary" (progress summary, US map, state grid
-and the Apply button), "DX Award" (a separate DX log and
-award - see below), and "ADIF Import / Export" (import and
-export). A summary and a US map show the 50 states worked,
-confirmed and still needed. When all 50 are worked, the
-member applies; the admins are notified by email, review
-the 50-state snapshot on the admin page, and approve
-(issuing certificate WAS-001, WAS-002, ...) or reject with
-a reason. Approved members collect a printable certificate
-from the site, and can download a standalone copy.
+page has two top-level tabs: "WAS Award" and "DX Award".
+Each award tab has its own three sub-tabs - Logbook, Map
+(& Summary for WAS) and ADIF Import / Export - so ADIF
+goes into that award's own log and the two logs never mix.
+The WAS tab holds the logbook, progress summary, US map,
+state grid, Apply button and holders list; the DX tab
+holds a separate DX log and award with its own world map
+(see below). A summary and a US map show the 50 states
+worked, confirmed and still needed. When all 50 are
+worked, the member applies; the admins are notified by
+email, review the 50-state snapshot on the admin page,
+and approve (issuing certificate WAS-001, WAS-002, ...) or
+reject with a reason. Approved members collect a printable
+certificate from the site, and can download a standalone
+copy.
 
 LAYOUT AND THEMES
 -----------------
-- The member logbook page is laid out log-first: the banner,
-  then the Add QSO form and the log table (with Edit, Delete
-  and Conf on each row). Below the log are three tabs:
-  "Map & Summary" (progress summary, US map, state grid and
-  the Apply button), "DX Award" (a separate DX log and award
-  tracking, with its own Add/Edit/Delete/Conf and ADIF
-  import/export), and "ADIF Import / Export" (import and
-  export). The Map & Summary tab is open by default.
-  After an ADIF import the import summary is shown in a box
-  above the logbook, so it is visible without opening a tab.
-- Nine display themes, picked from a dropdown in the ADIF
-  Import / Export tab: Light (the default club look), Dark,
+- The member logbook page has two top-level tabs, just
+  below the banner: "WAS Award" and "DX Award". The WAS
+  Award tab is open by default. Each award tab has its own
+  three sub-tabs: "Logbook" (the Add QSO form and the log
+  table, with Edit, Delete and Conf on each row), "Map &
+  Summary" for WAS (the progress summary, US map, state
+  grid, Apply button and holders list) or "Map" for DX (the
+  country summary, world map, Apply button and holders
+  list), and "ADIF Import / Export" (that award's own
+  import and export - a WAS ADIF import touches only the
+  WAS log, a DX ADIF import touches only the DX log).
+  After an action the page returns to the tab and sub-tab
+  the action belongs to, so the result is visible without
+  switching tabs. After an ADIF import the import summary
+  is shown in a box in that award's ADIF sub-tab.
+- The theme picker and the member line (name, FP#, Admin
+  page link, Log out) sit in a bar above the tabs, so they
+  are reachable from either award and from the login page.
+- Nine display themes, picked from the dropdown in that
+  bar: Light (the default club look), Dark,
   Vice Sty (the neon Vice City look from the club's CW
   trainer game), Titanic (1912 wireless room), Marconi
   (1901 transatlantic spark), Tesla (electric coil), Spark
@@ -98,8 +110,8 @@ FP NUMBERS ARE ALWAYS NEGATIVE (v3)
   automatically: the first page load after the upgrade
   normalises stored FP numbers to negative.
 
-DX AWARD (v3)
---------------
+DX AWARD (v3, world map v4)
+----------------------------
 - A second award, with its own log and its own awards, in
   the "DX Award" tab. A DX QSO is a contact with a station
   OUTSIDE the US and Canada (the club's PigWalk rule:
@@ -132,6 +144,23 @@ DX AWARD (v3)
   maps COUNTRY (or DXCC) to the Country field and FP# from
   COMMENT; export writes COUNTRY and FP# into COMMENT as
   "FP#-1234". DX import/export touch only the DX log.
+- The DX tab has its own world map (worldmap.php), coloured
+  the same way as the WAS US map: worked + confirmed green,
+  worked gold, Javelina-only tan, not worked pale. The map
+  is VectorAtlas (github.com/melenaos/Menelabs.VectorAtlas),
+  generated from Natural Earth public-domain data and
+  released under CC BY 4.0 with attribution to Menelabs -
+  one path per country, keyed by ISO 3166-1 alpha-2 code.
+  The Country a member typed is matched to the map
+  case-insensitively, tolerantly (extra spaces and common
+  names are handled: England, Scotland and Wales all map
+  to the United Kingdom shape, Asiatic and European Russia
+  both map to Russia). A country with only a Javelina QSO
+  shows tan and does not count. A few very small countries
+  are too small to draw at this scale, so they are counted
+  but not coloured on the map; Antarctica is not drawn.
+  The map colours follow the display theme, like the US
+  map, so it stays readable in all nine themes.
 
 ROSTER SOURCE (v3)
 ------------------
@@ -192,8 +221,17 @@ ACCOUNTS AND PASSWORDS (v2, self-contained)
   A member who mistypes their email will not receive the
   password and can simply request access again.
 - Admins log in the same way (callsign + password). After
-  login, admin.php admits a user only if their (callsign,
-  FP number) pair is on the admin list in config.php.
+  login, admin.php admits a user only if they are an admin
+  by either of two sources: the roster's super flag (a
+  member with super=1 in the club's main database, or the
+  local members table) OR the admin list in config.php
+  (callsign + FP number). The config list is the second
+  source because AC9HP (Wayne, the award's creator) is not
+  flagged super in the roster. As of 2026-12-04 the admins
+  are N8IE FP-6, KB9BVN FP-57, W0EB FP-616, KF8FCC FP-5200
+  (roster super) and AC9HP FP-4286 (config list). One admin
+  page (admin.php) handles both awards: WAS applications
+  and DX applications are both listed and approved there.
 - Mail is sent with PHP mail(). If your host does not send
   mail, set FPWAS_MAIL_LOG in config.php to a file path
   (e.g. data/mail.log) and the emails are written there
@@ -295,7 +333,7 @@ WHAT YOU NEED
 FILES
 -----
   index.php      member login + logbook + progress/map + apply + ADIF import/export
-  admin.php      admin login + pending applications + holders
+  admin.php      admin login + WAS & DX applications (pending/approved/rejected) + holders - one page for both awards
   certificate.php printable certificate (holder/admin only)
   config.php     settings: DB path, admin list, cert prefix, mail, admin emails
   db.php         PDO/SQLite setup (WAL mode), schema, rules, admin notification
@@ -303,6 +341,7 @@ FILES
   mail.php       mail helper (mail() or mail log) + random passwords
   adif.php       ADIF parser and field mapping
   usmap.php      US state outlines (public domain) + map renderer
+  worldmap.php   world country outlines (VectorAtlas, CC BY 4.0) + DX map renderer
   install.php    one-time installer (form: roster source + seed) - DELETE after running
   config.local.php server-side roster path (main DB), written by install.php - NOT in the repo
   members.csv    the club roster used to seed logins (NOT in the repo - member privacy;
@@ -325,18 +364,26 @@ INSTALL
    above public_html, e.g. /home/<user>/fpwas-data/was.sqlite.
    The folder is created automatically; it (and the database
    file) must be writable by the web server user - 0770 on the
-   folder, 0660 on the file is a good setting.
+   folder, 0660 on the file is a good setting. When the folder
+   is created, the system also writes a deny-all .htaccess
+   into it, so the database cannot be downloaded from a
+   browser under Apache - but moving it above public_html
+   remains the safest option, because the .htaccess only
+   helps under Apache and only while it is in place.
    If the database absolutely must live inside the award
    folder, point FPWAS_DB_PATH at data/was.sqlite - the
    data/.htaccess file denies web access to it under Apache,
    but outside-the-webroot is the safer choice.
 
-3. Check the admin list in config.php. Default admins are
-   the three club leaders plus Wayne:
+3. Check the admin list in config.php. Admins come from
+   the roster's super flag OR this list. Default config-list
+   admins are the three club leaders plus Wayne:
        N8IE FP-6, KB9BVN FP-57, W0EB FP-616, AC9HP FP-4286
+   KF8FCC FP-5200 is an admin through the roster (super=1).
    Admins log in at admin.php with their callsign and
-   password - the pair must be on this list AND have an
-   account (request a password first, like any member).
+   password - the pair must be an admin by either source
+   AND have an account (request a password first, like any
+   member).
 
 4. Check the mail settings in config.php: FPWAS_MAIL_FROM
    (use an address your host accepts) and
@@ -363,6 +410,34 @@ INSTALL
 
 7. Visit https://fpqrp.org/was/ and request a password
    with your callsign, FP number and email. Oink.
+
+UPGRADING FROM V3
+-----------------
+- Replace the v3 files with the v4 files (keep your
+  was.sqlite database - do not delete it). No database
+  change is needed: the DX tables already exist, and the
+  FP-negative migration from v3 still runs for any rows
+  it has not normalised yet. QSOs, applications and
+  accounts are left alone.
+- The page now has two top-level tabs (WAS Award, DX
+  Award), each with its own three sub-tabs (Logbook, Map
+  (& Summary for WAS), ADIF Import / Export). The WAS
+  logbook, US map, Apply button and holders list all live
+  in the WAS Award tab, and the DX tab has its own world
+  map and its own ADIF import/export. Nothing about the
+  logs or the awards themselves changed. The theme picker
+  moved to a bar above the tabs, reachable from either
+  award.
+- Admin access now comes from the roster's super flag OR
+  the config.php admin list (see above). KF8FCC FP-5200,
+  flagged super=1 in the roster, is now an admin; Wayne
+  confirmed 2026-12-04 to leave him in. AC9HP still has
+  admin access through the config list.
+- The database folder is now protected automatically: when
+  the folder holding was.sqlite is created, a deny-all
+  .htaccess is written into it (see step 2 above). Moving
+  the database above public_html is still the safest
+  option.
 
 UPGRADING FROM V2
 -----------------

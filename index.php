@@ -1,15 +1,18 @@
 <?php
 // ============================================================
-// Flying Pigs WAS Award - member logbook + progress (v2)
-// Login is callsign + password. The password is emailed to
-// the member when they request access (callsign + FP number
-// + email, checked against the roster); only its
-// password_hash() is stored. See auth.php.
+// Flying Pigs WAS Award - member logbook + progress (v4)
+// Top-level tabs: WAS Award (logbook + US map/summary +
+// apply + holders), DX Award (DX log + world map + apply),
+// ADIF Import / Export. Login is callsign + password. The
+// password is emailed to the member when they request access
+// (callsign + FP number + email, checked against the roster);
+// only its password_hash() is stored. See auth.php.
 // ============================================================
 session_start();
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/adif.php';
 require_once __DIR__ . '/usmap.php';
+require_once __DIR__ . '/worldmap.php';
 
 $pdo = fpwas_db();
 $states = fpwas_us_states();
@@ -305,7 +308,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
         $_SESSION['fpwas_import'] = $result;
-        header('Location: index.php');
+        header('Location: index.php?subtab=adif');
         exit;
     } elseif (fpwas_logged_in() && $action === 'apply') {
         $me = fpwas_me();
@@ -346,7 +349,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'applicant_name' => $me['name'], 'applied_at' => time(),
                 );
                 fpwas_notify_admins($pdo, $appRow);
-                header('Location: index.php?notice=' . urlencode('Application submitted. An admin will review it.'));
+                header('Location: index.php?subtab=map&notice=' . urlencode('Application submitted. An admin will review it.'));
                 exit;
             }
         }
@@ -356,7 +359,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (empty($errs)) {
             fpwas_insert_dx_qso($pdo, fpwas_me(), $c);
             $notice = 'DX QSO with ' . $c['callsign'] . ' (' . $c['country'] . ') added.';
-            header('Location: index.php?notice=' . urlencode($notice));
+            header('Location: index.php?tab=dx&notice=' . urlencode($notice));
             exit;
         }
     } elseif (fpwas_logged_in() && $action === 'dx_edit_save') {
@@ -382,7 +385,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ':fp' => $c['fp'], ':com' => $c['comment'], ':conf' => $c['confirmed'],
                     ':now' => time(), ':id' => $id,
                 ));
-                header('Location: index.php?notice=' . urlencode('DX QSO updated.'));
+                header('Location: index.php?tab=dx&notice=' . urlencode('DX QSO updated.'));
                 exit;
             }
         }
@@ -391,7 +394,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $me = fpwas_me();
         $stmt = $pdo->prepare("DELETE FROM dx_qsos WHERE id = :id AND owner_call = :c AND owner_fpn = :f");
         $stmt->execute(array(':id' => $id, ':c' => $me['call'], ':f' => $me['fpn']));
-        header('Location: index.php?notice=' . urlencode('DX QSO deleted.'));
+        header('Location: index.php?tab=dx&notice=' . urlencode('DX QSO deleted.'));
         exit;
     } elseif (fpwas_logged_in() && $action === 'dx_conf') {
         $id = (int)(isset($_POST['id']) ? $_POST['id'] : 0);
@@ -399,7 +402,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $me = fpwas_me();
         $stmt = $pdo->prepare("UPDATE dx_qsos SET confirmed = :conf, updated_at = :now WHERE id = :id AND owner_call = :c AND owner_fpn = :f");
         $stmt->execute(array(':conf' => $conf, ':now' => time(), ':id' => $id, ':c' => $me['call'], ':f' => $me['fpn']));
-        header('Location: index.php');
+        header('Location: index.php?tab=dx');
         exit;
     } elseif (fpwas_logged_in() && $action === 'dx_import_adif') {
         $me = fpwas_me();
@@ -458,7 +461,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
         $_SESSION['fpwas_dx_import'] = $result;
-        header('Location: index.php');
+        header('Location: index.php?tab=dx&subtab=adif');
         exit;
     } elseif (fpwas_logged_in() && $action === 'dx_apply') {
         $me = fpwas_me();
@@ -507,7 +510,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         'applicant_name' => $me['name'], 'applied_at' => time(),
                     );
                     fpwas_notify_admins_dx($pdo, $appRow, $level, $levelName);
-                    header('Location: index.php?notice=' . urlencode('DX application submitted for the ' . $levelName . ' level (' . $level . ' countries). An admin will review it.'));
+                    header('Location: index.php?tab=dx&subtab=map&notice=' . urlencode('DX application submitted for the ' . $levelName . ' level (' . $level . ' countries). An admin will review it.'));
                     exit;
                 }
             }
@@ -517,6 +520,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 if (!empty($_GET['notice'])) {
     $notice = $_GET['notice'];
+}
+
+// Active top-level tab: was (default) or dx. POST redirects
+// after a DX action land on ?tab=dx so the member sees the
+// result in the DX tab instead of the (default) WAS tab. A
+// DX edit link forces the DX tab too.
+// Active sub-tab inside each award: log (default), map or
+// adif. The same sub-tab kind is shown in both awards, so a
+// POST redirect can land on the right sub-tab (?subtab=adif
+// after an ADIF import, ?subtab=map after applying). An edit
+// link forces the logbook sub-tab, where the edit form is.
+$activeTab = 'was';
+if (isset($_GET['tab']) && in_array($_GET['tab'], array('was', 'dx'), true)) {
+    $activeTab = $_GET['tab'];
+}
+if (!empty($_GET['dx_edit'])) {
+    $activeTab = 'dx';
+}
+$activeSubtab = 'log';
+if (isset($_GET['subtab']) && in_array($_GET['subtab'], array('log', 'map', 'adif'), true)) {
+    $activeSubtab = $_GET['subtab'];
+}
+if (!empty($_GET['edit']) || !empty($_GET['dx_edit'])) {
+    $activeSubtab = 'log';
 }
 
 // ADIF export (GET): the logged-in member's whole log as a
@@ -709,6 +736,25 @@ $dxHolders = $pdo->query(
   </div>
 </div>
 
+<div class="account-bar">
+  <?php if ($me): ?>
+  <span><?php echo fpwas_esc($me['name']); ?> &mdash; FP# <?php echo fpwas_esc(fpwas_fmt_fp($me['fpn'])); ?> &nbsp;|&nbsp; <a href="admin.php">Admin page</a> &nbsp;|&nbsp;
+  <form method="post" action="index.php" class="inline-form"><input type="hidden" name="action" value="logout"><button type="submit" class="btn btn-small">Log out</button></form></span>
+  <?php endif; ?>
+  <span class="theme-picker"><label>Theme
+  <select name="theme" id="theme-select">
+    <option value="light">Light</option>
+    <option value="dark">Dark</option>
+    <option value="vice">Vice Sty</option>
+    <option value="titanic">Titanic &mdash; 1912 wireless room</option>
+    <option value="marconi">Marconi &mdash; 1901 transatlantic spark</option>
+    <option value="tesla">Tesla &mdash; electric coil</option>
+    <option value="spark">Spark Gap &mdash; early radio</option>
+    <option value="pigpen">PigPen &mdash; the club's member groups</option>
+    <option value="brass">Brass Pounder &mdash; CW telegraph</option>
+  </select></label></span>
+</div>
+
 <?php if (!empty($errors)): ?>
   <div class="error box"><?php foreach ($errors as $e): ?><p><?php echo fpwas_esc($e); ?></p><?php endforeach; ?></div>
 <?php endif; ?>
@@ -746,7 +792,7 @@ $dxHolders = $pdo->query(
   </form>
   <h3>How it works</h3>
   <ul>
-    <li>Log your QSOs below, one row per contact: call, date, UTC, RSTs, frequency, mode, name, SPC (state), FP# and a comment. Or import an ADIF file from your own logger. FP numbers are shown with the club's minus sign, e.g. FP# -4286.</li>
+    <li>Log your QSOs in the WAS Award tab, one row per contact: call, date, UTC, RSTs, frequency, mode, name, SPC (state), FP# and a comment. Or import an ADIF file from your own logger, in the ADIF Import / Export sub-tab of the award it belongs to (WAS or DX). FP numbers are shown with the club's minus sign, e.g. FP# -4286.</li>
     <li>Modes: CW, SSB, AM, Digital. Both sides must be QRP and have an FP number for the QSO to count.</li>
     <li>A state counts when you have a logged QSO with that SPC and an FP number. The District of Columbia counts as Maryland.</li>
     <li>A station with no FP number is a <strong>Javelina</strong> (the club's word for a station that is not a Flying Pig). A Javelina QSO is logged, but it does not count toward the award &mdash; so a state with only a Javelina QSO still shows as missing.</li>
@@ -782,11 +828,12 @@ $dxHolders = $pdo->query(
       if ($s['status'] === 'javelina') { $javelinaOnly[] = $code; }
   }
 ?>
-<section class="panel">
+<div class="tabs" role="tablist">
+  <button type="button" class="tab-btn<?php echo $activeTab === 'was' ? ' active' : ''; ?>" data-tab="tab-was" role="tab" aria-selected="<?php echo $activeTab === 'was' ? 'true' : 'false'; ?>">WAS Award</button>
+  <button type="button" class="tab-btn<?php echo $activeTab === 'dx' ? ' active' : ''; ?>" data-tab="tab-dx" role="tab" aria-selected="<?php echo $activeTab === 'dx' ? 'true' : 'false'; ?>">DX Award</button>
+</div>
+<section class="panel tab-panel" id="tab-was" role="tabpanel"<?php echo $activeTab === 'was' ? '' : ' hidden'; ?>>
   <h2>Worked All States logbook for <?php echo fpwas_esc($me['call']); ?></h2>
-  <p><?php echo fpwas_esc($me['name']); ?> &mdash; FP# <?php echo fpwas_esc(fpwas_fmt_fp($me['fpn'])); ?> &nbsp;|&nbsp; <a href="admin.php">Admin page</a> &nbsp;|&nbsp;
-  <form method="post" action="index.php" class="inline-form"><input type="hidden" name="action" value="logout"><button type="submit" class="btn btn-small">Log out</button></form></p>
-
   <?php if ($myApp): ?>
     <?php if ($myApp['status'] === 'pending'): ?>
       <div class="notice box"><p><strong>Application pending.</strong> You applied on <?php echo date('Y-m-d', (int)$myApp['applied_at']); ?>. An admin is reviewing your 50-state log.</p></div>
@@ -797,68 +844,13 @@ $dxHolders = $pdo->query(
       <div class="error box"><p><strong>Application not approved.</strong> <?php echo fpwas_esc($myApp['reject_reason']); ?> Fix your log and apply again once all 50 states are worked.</p></div>
     <?php endif; ?>
   <?php endif; ?>
+  <div class="subtabs" role="tablist" aria-label="WAS Award sections">
+    <button type="button" class="subtab-btn<?php echo $activeSubtab === 'log' ? ' active' : ''; ?>" data-subtab="log" role="tab" aria-selected="<?php echo $activeSubtab === 'log' ? 'true' : 'false'; ?>">Logbook</button>
+    <button type="button" class="subtab-btn<?php echo $activeSubtab === 'map' ? ' active' : ''; ?>" data-subtab="map" role="tab" aria-selected="<?php echo $activeSubtab === 'map' ? 'true' : 'false'; ?>">Map &amp; Summary</button>
+    <button type="button" class="subtab-btn<?php echo $activeSubtab === 'adif' ? ' active' : ''; ?>" data-subtab="adif" role="tab" aria-selected="<?php echo $activeSubtab === 'adif' ? 'true' : 'false'; ?>">ADIF Import / Export</button>
+  </div>
 
-  <?php if ($importResult): ?>
-    <div class="notice box">
-      <p><strong>ADIF import:</strong>
-      <?php echo (int)count($importResult['imported']); ?> imported,
-      <?php echo (int)count($importResult['duplicates']); ?> duplicates skipped,
-      <?php echo (int)count($importResult['invalid']); ?> invalid skipped,
-      <?php echo (int)count($importResult['missing_fp']); ?> imported as Javelina (no FP number &mdash; logged, does not count).
-      <?php if ($importResult['error'] !== ''): ?> <?php echo fpwas_esc($importResult['error']); ?><?php endif; ?>
-      </p>
-      <?php if (!empty($importResult['duplicates'])): ?>
-        <p class="fine">Duplicates (already in your log): <?php echo fpwas_esc(implode(', ', $importResult['duplicates'])); ?></p>
-      <?php endif; ?>
-      <?php if (!empty($importResult['invalid'])): ?>
-        <p class="fine">Not imported:</p>
-        <ul class="fine">
-          <?php foreach ($importResult['invalid'] as $inv): ?>
-          <li><?php echo fpwas_esc($inv['call']); ?> &mdash; <?php echo fpwas_esc($inv['reason']); ?></li>
-          <?php endforeach; ?>
-        </ul>
-      <?php endif; ?>
-      <?php if (!empty($importResult['missing_fp'])): ?>
-        <p><strong>Imported as Javelina</strong> (no FP number &mdash; logged, but they do not count toward the award yet) &mdash; click Edit to add the FP#:</p>
-        <ul>
-          <?php foreach ($importResult['missing_fp'] as $mf): ?>
-          <li><?php echo fpwas_esc($mf['call']); ?>, <?php echo fpwas_esc($mf['date']); ?>, <?php echo fpwas_esc($mf['spc']); ?> &mdash; <a href="index.php?edit=<?php echo (int)$mf['id']; ?>">Edit</a></li>
-          <?php endforeach; ?>
-        </ul>
-      <?php endif; ?>
-    </div>
-  <?php endif; ?>
-
-  <?php if ($dxImportResult): ?>
-    <div class="notice box">
-      <p><strong>DX ADIF import:</strong>
-      <?php echo (int)count($dxImportResult['imported']); ?> imported,
-      <?php echo (int)count($dxImportResult['duplicates']); ?> duplicates skipped,
-      <?php echo (int)count($dxImportResult['invalid']); ?> invalid skipped,
-      <?php echo (int)count($dxImportResult['missing_fp']); ?> imported as Javelina (no FP number &mdash; logged, does not count).
-      <?php if ($dxImportResult['error'] !== ''): ?> <?php echo fpwas_esc($dxImportResult['error']); ?><?php endif; ?>
-      </p>
-      <?php if (!empty($dxImportResult['duplicates'])): ?>
-        <p class="fine">Duplicates (already in your DX log): <?php echo fpwas_esc(implode(', ', $dxImportResult['duplicates'])); ?></p>
-      <?php endif; ?>
-      <?php if (!empty($dxImportResult['invalid'])): ?>
-        <p class="fine">Not imported:</p>
-        <ul class="fine">
-          <?php foreach ($dxImportResult['invalid'] as $inv): ?>
-          <li><?php echo fpwas_esc($inv['call']); ?> &mdash; <?php echo fpwas_esc($inv['reason']); ?></li>
-          <?php endforeach; ?>
-        </ul>
-      <?php endif; ?>
-      <?php if (!empty($dxImportResult['missing_fp'])): ?>
-        <p><strong>Imported as Javelina</strong> (no FP number &mdash; logged, but they do not count toward the award yet) &mdash; click Edit to add the FP#:</p>
-        <ul>
-          <?php foreach ($dxImportResult['missing_fp'] as $mf): ?>
-          <li><?php echo fpwas_esc($mf['call']); ?>, <?php echo fpwas_esc($mf['date']); ?>, <?php echo fpwas_esc($mf['country']); ?> &mdash; <a href="index.php?dx_edit=<?php echo (int)$mf['id']; ?>">Edit</a></li>
-          <?php endforeach; ?>
-        </ul>
-      <?php endif; ?>
-    </div>
-  <?php endif; ?>
+  <div class="subtab-panel" id="subtab-was-log" data-subtab="log" role="tabpanel"<?php echo $activeSubtab === 'log' ? '' : ' hidden'; ?>>
 
   <?php if ($editRow): ?>
   <h3>Edit QSO</h3>
@@ -946,13 +938,9 @@ $dxHolders = $pdo->query(
       <tr><td colspan="13">No QSOs logged yet. Add your first one above, or import an ADIF file.</td></tr>
       <?php endif; ?>
   </table>
+  </div>
+  <div class="subtab-panel" id="subtab-was-map" data-subtab="map" role="tabpanel"<?php echo $activeSubtab === 'map' ? '' : ' hidden'; ?>>
 
-<div class="tabs" role="tablist">
-  <button type="button" class="tab-btn active" data-tab="tab-map" role="tab" aria-selected="true">Map &amp; Summary</button>
-  <button type="button" class="tab-btn" data-tab="tab-dx" role="tab" aria-selected="false">DX Award</button>
-  <button type="button" class="tab-btn" data-tab="tab-adif" role="tab" aria-selected="false">ADIF Import / Export</button>
-</div>
-<section class="panel tab-panel" id="tab-map" role="tabpanel">
   <h3>Your progress</h3>
   <p class="summary-line">
     <strong><?php echo $workedCount; ?></strong> states worked &nbsp;&middot;&nbsp;
@@ -999,8 +987,71 @@ $dxHolders = $pdo->query(
   <?php elseif (count($worked) >= 50 && $myApp && $myApp['status'] === 'pending'): ?>
     <p>All 50 states worked &mdash; application pending.</p>
   <?php endif; ?>
+
+  <h3>Worked All States holders</h3>
+  <?php if (empty($holders)): ?>
+    <p>No certificates issued yet. The first piggie to work all 50 states gets WAS-001.</p>
+  <?php else: ?>
+    <table class="holders">
+      <tr><th>Certificate</th><th>Callsign</th><th>Name</th><th>Date issued</th></tr>
+      <?php foreach ($holders as $h): ?>
+      <tr>
+        <td><?php echo fpwas_esc($h['cert_number']); ?></td>
+        <td><?php echo fpwas_esc($h['applicant_call']); ?></td>
+        <td><?php echo fpwas_esc($h['applicant_name']); ?></td>
+        <td><?php echo $h['approved_at'] ? date('Y-m-d', (int)$h['approved_at']) : ''; ?></td>
+      </tr>
+      <?php endforeach; ?>
+    </table>
+  <?php endif; ?>
+  </div>
+  <div class="subtab-panel" id="subtab-was-adif" data-subtab="adif" role="tabpanel"<?php echo $activeSubtab === 'adif' ? '' : ' hidden'; ?>>
+
+  <?php if ($importResult): ?>
+    <div class="notice box">
+      <p><strong>ADIF import:</strong>
+      <?php echo (int)count($importResult['imported']); ?> imported,
+      <?php echo (int)count($importResult['duplicates']); ?> duplicates skipped,
+      <?php echo (int)count($importResult['invalid']); ?> invalid skipped,
+      <?php echo (int)count($importResult['missing_fp']); ?> imported as Javelina (no FP number &mdash; logged, does not count).
+      <?php if ($importResult['error'] !== ''): ?> <?php echo fpwas_esc($importResult['error']); ?><?php endif; ?>
+      </p>
+      <?php if (!empty($importResult['duplicates'])): ?>
+        <p class="fine">Duplicates (already in your log): <?php echo fpwas_esc(implode(', ', $importResult['duplicates'])); ?></p>
+      <?php endif; ?>
+      <?php if (!empty($importResult['invalid'])): ?>
+        <p class="fine">Not imported:</p>
+        <ul class="fine">
+          <?php foreach ($importResult['invalid'] as $inv): ?>
+          <li><?php echo fpwas_esc($inv['call']); ?> &mdash; <?php echo fpwas_esc($inv['reason']); ?></li>
+          <?php endforeach; ?>
+        </ul>
+      <?php endif; ?>
+      <?php if (!empty($importResult['missing_fp'])): ?>
+        <p><strong>Imported as Javelina</strong> (no FP number &mdash; logged, but they do not count toward the award yet) &mdash; click Edit to add the FP#:</p>
+        <ul>
+          <?php foreach ($importResult['missing_fp'] as $mf): ?>
+          <li><?php echo fpwas_esc($mf['call']); ?>, <?php echo fpwas_esc($mf['date']); ?>, <?php echo fpwas_esc($mf['spc']); ?> &mdash; <a href="index.php?edit=<?php echo (int)$mf['id']; ?>">Edit</a></li>
+          <?php endforeach; ?>
+        </ul>
+      <?php endif; ?>
+    </div>
+  <?php endif; ?>
+
+  <h3>Import ADIF</h3>
+  <p>Log elsewhere? Upload an .adi file from your logger (up to 2 MB, 5000 QSOs per import). CALL, date, time, RSTs, frequency, mode, name, state and comment are imported. A QSO already in your log (same call, date and UTC) is skipped as a duplicate. Records that fail the same checks as a manual entry are skipped and listed. If a record has no FP number it is still imported as a Javelina (logged, does not count) &mdash; edit it afterwards to add the FP# so it counts. This import touches only your WAS log, never the DX log.</p>
+  <form method="post" action="index.php" enctype="multipart/form-data" class="import-form">
+    <input type="hidden" name="action" value="import_adif">
+    <label>ADIF file (.adi) <input name="adif" type="file" accept=".adi" required></label>
+    <button type="submit" class="btn">Import ADIF</button>
+  </form>
+
+  <h3>Export ADIF</h3>
+  <p>Download your whole log as an .adi file, for your own logger or a backup. The FP number is written into COMMENT as "FP#-1234" (so it round-trips through the import), and the Conf box is written as QSL_RCVD (Y/N). This export touches only your WAS log.</p>
+  <p><a class="btn" href="index.php?action=export_adif">Export ADIF</a></p>
+  </div>
 </section>
-<section class="panel tab-panel" id="tab-dx" role="tabpanel" hidden>
+<section class="panel tab-panel" id="tab-dx" role="tabpanel"<?php echo $activeTab === 'dx' ? '' : ' hidden'; ?>>
 <?php
   $dxCount = count($dxWorked);
   $dxConfirmed = 0; $dxJavOnly = array();
@@ -1028,42 +1079,13 @@ $dxHolders = $pdo->query(
       <div class="error box"><p><strong>DX application not approved.</strong> <?php echo fpwas_esc($myDxApp['reject_reason']); ?> Fix your DX log and apply again once the level is reached.</p></div>
     <?php endif; ?>
   <?php endif; ?>
+  <div class="subtabs" role="tablist" aria-label="DX Award sections">
+    <button type="button" class="subtab-btn<?php echo $activeSubtab === 'log' ? ' active' : ''; ?>" data-subtab="log" role="tab" aria-selected="<?php echo $activeSubtab === 'log' ? 'true' : 'false'; ?>">Logbook</button>
+    <button type="button" class="subtab-btn<?php echo $activeSubtab === 'map' ? ' active' : ''; ?>" data-subtab="map" role="tab" aria-selected="<?php echo $activeSubtab === 'map' ? 'true' : 'false'; ?>">Map</button>
+    <button type="button" class="subtab-btn<?php echo $activeSubtab === 'adif' ? ' active' : ''; ?>" data-subtab="adif" role="tab" aria-selected="<?php echo $activeSubtab === 'adif' ? 'true' : 'false'; ?>">ADIF Import / Export</button>
+  </div>
 
-  <h3>Your DX progress</h3>
-  <p class="summary-line">
-    <strong><?php echo $dxCount; ?></strong> countries worked &nbsp;&middot;&nbsp;
-    <strong><?php echo $dxConfirmed; ?></strong> of those confirmed.
-  </p>
-  <?php if ($dxNextLevel !== null && (!$myDxApp || $myDxApp['status'] !== 'pending')): ?>
-    <p><strong>Next level: <?php echo fpwas_esc($dxNextLevel[1]); ?> &mdash; <?php echo (int)$dxNextLevel[0]; ?> countries.</strong> You have <?php echo $dxCount; ?>, so <?php echo max(0, (int)$dxNextLevel[0] - $dxCount); ?> more to go.</p>
-  <?php elseif ($myDxApp && $myDxApp['status'] === 'pending'): ?>
-    <p>Your <?php echo fpwas_esc($myDxApp['level_name']); ?> application is pending &mdash; the next level opens once it is reviewed.</p>
-  <?php elseif ($dxGoal !== null): ?>
-    <p><strong>Next level: <?php echo fpwas_esc($dxGoal[1]); ?> &mdash; <?php echo (int)$dxGoal[0]; ?> countries.</strong> You have <?php echo $dxCount; ?>, so <?php echo (int)$dxGoal[0] - $dxCount; ?> more to go.</p>
-  <?php else: ?>
-    <p><strong>All DX levels earned!</strong> You have worked <?php echo $dxCount; ?> countries.</p>
-  <?php endif; ?>
-  <?php if (!empty($dxJavOnly)): ?>
-    <p class="fine">Javelina only: <strong><?php echo fpwas_esc(implode(', ', $dxJavOnly)); ?></strong> &mdash; the only DX QSO logged there is a Javelina (no FP number), and a Javelina does not count, so those countries are still needed.</p>
-  <?php endif; ?>
-  <?php if (!empty($dxWorked)): ?>
-    <p>Countries worked:</p>
-    <ul>
-      <?php foreach ($dxWorked as $key => $q): ?>
-      <li><strong><?php echo fpwas_esc($q['country']); ?></strong> &mdash; <?php echo fpwas_esc($q['callsign']); ?>, <?php echo fpwas_esc($q['qso_date']); ?> <?php echo fpwas_esc($q['mode']); ?><?php echo (int)$q['confirmed'] ? ' &#10003;' : ''; ?></li>
-      <?php endforeach; ?>
-    </ul>
-  <?php else: ?>
-    <p>No DX countries worked yet. Log a DX QSO below to start.</p>
-  <?php endif; ?>
-  <p class="fine">A country counts when a logged DX QSO has that Country and an FP number. Conf (&#10003;) is shown for your records and the admin &mdash; it does not change the count.</p>
-
-  <?php if ($dxNextLevel !== null && (!$myDxApp || $myDxApp['status'] !== 'pending')): ?>
-    <form method="post" action="index.php" onsubmit="return confirm('Apply for the DX Award - <?php echo fpwas_esc($dxNextLevel[1]); ?> level (<?php echo (int)$dxNextLevel[0]; ?> countries) - with your current DX log?');">
-      <input type="hidden" name="action" value="dx_apply">
-      <button type="submit" class="btn btn-big">Apply for the DX Award &mdash; <?php echo fpwas_esc($dxNextLevel[1]); ?> (<?php echo (int)$dxNextLevel[0]; ?> countries)</button>
-    </form>
-  <?php endif; ?>
+  <div class="subtab-panel" id="subtab-dx-log" data-subtab="log" role="tabpanel"<?php echo $activeSubtab === 'log' ? '' : ' hidden'; ?>>
 
   <?php if ($dxEditRow): ?>
   <h3>Edit DX QSO</h3>
@@ -1085,7 +1107,7 @@ $dxHolders = $pdo->query(
         <td><input name="fp" value="<?php echo fpwas_esc(fpwas_fmt_fp($dxEditRow['fp'])); ?>" size="5"></td>
         <td><input name="comment" value="<?php echo fpwas_esc($dxEditRow['comment']); ?>" size="14"></td>
         <td><input type="checkbox" name="confirmed" value="1"<?php echo (int)$dxEditRow['confirmed'] ? ' checked' : ''; ?>></td>
-        <td><button type="submit" class="btn btn-small">Save</button> <a href="index.php">Cancel</a></td>
+        <td><button type="submit" class="btn btn-small">Save</button> <a href="index.php?tab=dx">Cancel</a></td>
       </tr>
     </table>
   </form>
@@ -1138,7 +1160,7 @@ $dxHolders = $pdo->query(
           </form>
         </td>
         <td>
-          <a class="btn btn-small" href="index.php?dx_edit=<?php echo (int)$q['id']; ?>">Edit</a>
+          <a class="btn btn-small" href="index.php?tab=dx&amp;dx_edit=<?php echo (int)$q['id']; ?>">Edit</a>
           <form method="post" action="index.php" class="inline-form" onsubmit="return confirm('Delete this DX QSO?');">
             <input type="hidden" name="action" value="dx_delete">
             <input type="hidden" name="id" value="<?php echo (int)$q['id']; ?>">
@@ -1151,18 +1173,54 @@ $dxHolders = $pdo->query(
       <tr><td colspan="13">No DX QSOs logged yet. Add your first one above, or import an ADIF file below.</td></tr>
       <?php endif; ?>
   </table>
+  </div>
+  <div class="subtab-panel" id="subtab-dx-map" data-subtab="map" role="tabpanel"<?php echo $activeSubtab === 'map' ? '' : ' hidden'; ?>>
 
-  <h3>Import DX ADIF</h3>
-  <p>Log DX elsewhere? Upload an .adi file from your logger (up to 2 MB, 5000 QSOs per import). CALL, date, time, RSTs, frequency, mode, name, COUNTRY (or DXCC) and comment are imported. A QSO already in your DX log (same call, date and UTC) is skipped as a duplicate. Records that fail the same checks as a manual entry are skipped and listed. If a record has no FP number it is still imported as a Javelina (logged, does not count) &mdash; edit it afterwards to add the FP# so it counts. This import touches only your DX log, never the WAS log.</p>
-  <form method="post" action="index.php" enctype="multipart/form-data" class="import-form">
-    <input type="hidden" name="action" value="dx_import_adif">
-    <label>ADIF file (.adi) <input name="adif" type="file" accept=".adi" required></label>
-    <button type="submit" class="btn">Import DX ADIF</button>
-  </form>
+  <h3>Your DX progress</h3>
+  <p class="summary-line">
+    <strong><?php echo $dxCount; ?></strong> countries worked &nbsp;&middot;&nbsp;
+    <strong><?php echo $dxConfirmed; ?></strong> of those confirmed.
+  </p>
+  <?php if ($dxNextLevel !== null && (!$myDxApp || $myDxApp['status'] !== 'pending')): ?>
+    <p><strong>Next level: <?php echo fpwas_esc($dxNextLevel[1]); ?> &mdash; <?php echo (int)$dxNextLevel[0]; ?> countries.</strong> You have <?php echo $dxCount; ?>, so <?php echo max(0, (int)$dxNextLevel[0] - $dxCount); ?> more to go.</p>
+  <?php elseif ($myDxApp && $myDxApp['status'] === 'pending'): ?>
+    <p>Your <?php echo fpwas_esc($myDxApp['level_name']); ?> application is pending &mdash; the next level opens once it is reviewed.</p>
+  <?php elseif ($dxGoal !== null): ?>
+    <p><strong>Next level: <?php echo fpwas_esc($dxGoal[1]); ?> &mdash; <?php echo (int)$dxGoal[0]; ?> countries.</strong> You have <?php echo $dxCount; ?>, so <?php echo (int)$dxGoal[0] - $dxCount; ?> more to go.</p>
+  <?php else: ?>
+    <p><strong>All DX levels earned!</strong> You have worked <?php echo $dxCount; ?> countries.</p>
+  <?php endif; ?>
+  <?php if (!empty($dxJavOnly)): ?>
+    <p class="fine">Javelina only: <strong><?php echo fpwas_esc(implode(', ', $dxJavOnly)); ?></strong> &mdash; the only DX QSO logged there is a Javelina (no FP number), and a Javelina does not count, so those countries are still needed.</p>
+  <?php endif; ?>
+  <div class="map-wrap">
+    <?php echo fpwas_world_map_svg($dxSummary); ?>
+    <div class="map-legend">
+      <span class="legend-swatch st-confirmed"></span> Worked + confirmed
+      <span class="legend-swatch st-worked"></span> Worked, not confirmed
+      <span class="legend-swatch st-javelina"></span> Javelina only &mdash; logged, does not count
+      <span class="legend-swatch st-missing"></span> Not worked yet
+      <span class="fine">A few very small countries are too small to draw at this scale, so they are counted but not coloured on the map. Antarctica is not drawn.</span>
+    </div>
+  </div>
+  <?php if (!empty($dxWorked)): ?>
+    <p>Countries worked:</p>
+    <ul>
+      <?php foreach ($dxWorked as $key => $q): ?>
+      <li><strong><?php echo fpwas_esc($q['country']); ?></strong> &mdash; <?php echo fpwas_esc($q['callsign']); ?>, <?php echo fpwas_esc($q['qso_date']); ?> <?php echo fpwas_esc($q['mode']); ?><?php echo (int)$q['confirmed'] ? ' &#10003;' : ''; ?></li>
+      <?php endforeach; ?>
+    </ul>
+  <?php else: ?>
+    <p>No DX countries worked yet. Log a DX QSO below to start.</p>
+  <?php endif; ?>
+  <p class="fine">A country counts when a logged DX QSO has that Country and an FP number. Conf (&#10003;) is shown for your records and the admin &mdash; it does not change the count.</p>
 
-  <h3>Export DX ADIF</h3>
-  <p>Download your whole DX log as an .adi file, for your own logger or a backup. COUNTRY is written, the FP number is written into COMMENT as "FP#-1234" (so it round-trips through the DX import), and the Conf box is written as QSL_RCVD (Y/N). This export touches only your DX log.</p>
-  <p><a class="btn" href="index.php?action=export_dx_adif">Export DX ADIF</a></p>
+  <?php if ($dxNextLevel !== null && (!$myDxApp || $myDxApp['status'] !== 'pending')): ?>
+    <form method="post" action="index.php" onsubmit="return confirm('Apply for the DX Award - <?php echo fpwas_esc($dxNextLevel[1]); ?> level (<?php echo (int)$dxNextLevel[0]; ?> countries) - with your current DX log?');">
+      <input type="hidden" name="action" value="dx_apply">
+      <button type="submit" class="btn btn-big">Apply for the DX Award &mdash; <?php echo fpwas_esc($dxNextLevel[1]); ?> (<?php echo (int)$dxNextLevel[0]; ?> countries)</button>
+    </form>
+  <?php endif; ?>
 
   <h3>DX Award holders</h3>
   <?php if (empty($dxHolders)): ?>
@@ -1181,34 +1239,52 @@ $dxHolders = $pdo->query(
       <?php endforeach; ?>
     </table>
   <?php endif; ?>
-</section>
-<section class="panel tab-panel" id="tab-adif" role="tabpanel" hidden>
-  <h3>Import ADIF</h3>
-  <p>Log elsewhere? Upload an .adi file from your logger (up to 2 MB, 5000 QSOs per import). CALL, date, time, RSTs, frequency, mode, name, state and comment are imported. A QSO already in your log (same call, date and UTC) is skipped as a duplicate. Records that fail the same checks as a manual entry are skipped and listed. If a record has no FP number it is still imported as a Javelina (logged, does not count) &mdash; edit it afterwards to add the FP# so it counts.</p>
+  </div>
+  <div class="subtab-panel" id="subtab-dx-adif" data-subtab="adif" role="tabpanel"<?php echo $activeSubtab === 'adif' ? '' : ' hidden'; ?>>
+
+  <?php if ($dxImportResult): ?>
+    <div class="notice box">
+      <p><strong>DX ADIF import:</strong>
+      <?php echo (int)count($dxImportResult['imported']); ?> imported,
+      <?php echo (int)count($dxImportResult['duplicates']); ?> duplicates skipped,
+      <?php echo (int)count($dxImportResult['invalid']); ?> invalid skipped,
+      <?php echo (int)count($dxImportResult['missing_fp']); ?> imported as Javelina (no FP number &mdash; logged, does not count).
+      <?php if ($dxImportResult['error'] !== ''): ?> <?php echo fpwas_esc($dxImportResult['error']); ?><?php endif; ?>
+      </p>
+      <?php if (!empty($dxImportResult['duplicates'])): ?>
+        <p class="fine">Duplicates (already in your DX log): <?php echo fpwas_esc(implode(', ', $dxImportResult['duplicates'])); ?></p>
+      <?php endif; ?>
+      <?php if (!empty($dxImportResult['invalid'])): ?>
+        <p class="fine">Not imported:</p>
+        <ul class="fine">
+          <?php foreach ($dxImportResult['invalid'] as $inv): ?>
+          <li><?php echo fpwas_esc($inv['call']); ?> &mdash; <?php echo fpwas_esc($inv['reason']); ?></li>
+          <?php endforeach; ?>
+        </ul>
+      <?php endif; ?>
+      <?php if (!empty($dxImportResult['missing_fp'])): ?>
+        <p><strong>Imported as Javelina</strong> (no FP number &mdash; logged, but they do not count toward the award yet) &mdash; click Edit to add the FP#:</p>
+        <ul>
+          <?php foreach ($dxImportResult['missing_fp'] as $mf): ?>
+          <li><?php echo fpwas_esc($mf['call']); ?>, <?php echo fpwas_esc($mf['date']); ?>, <?php echo fpwas_esc($mf['country']); ?> &mdash; <a href="index.php?tab=dx&amp;dx_edit=<?php echo (int)$mf['id']; ?>">Edit</a></li>
+          <?php endforeach; ?>
+        </ul>
+      <?php endif; ?>
+    </div>
+  <?php endif; ?>
+
+  <h3>Import DX ADIF</h3>
+  <p>Log DX elsewhere? Upload an .adi file from your logger (up to 2 MB, 5000 QSOs per import). CALL, date, time, RSTs, frequency, mode, name, COUNTRY (or DXCC) and comment are imported. A QSO already in your DX log (same call, date and UTC) is skipped as a duplicate. Records that fail the same checks as a manual entry are skipped and listed. If a record has no FP number it is still imported as a Javelina (logged, does not count) &mdash; edit it afterwards to add the FP# so it counts. This import touches only your DX log, never the WAS log.</p>
   <form method="post" action="index.php" enctype="multipart/form-data" class="import-form">
-    <input type="hidden" name="action" value="import_adif">
+    <input type="hidden" name="action" value="dx_import_adif">
     <label>ADIF file (.adi) <input name="adif" type="file" accept=".adi" required></label>
-    <button type="submit" class="btn">Import ADIF</button>
+    <button type="submit" class="btn">Import DX ADIF</button>
   </form>
 
-  <h3>Export ADIF</h3>
-  <p>Download your whole log as an .adi file, for your own logger or a backup. The FP number is written into COMMENT as "FP#-1234" (so it round-trips through the import), and the Conf box is written as QSL_RCVD (Y/N).</p>
-  <p><a class="btn" href="index.php?action=export_adif">Export ADIF</a></p>
-  <h3>Display theme</h3>
-  <p>Choose how the award pages look. Your choice is saved in this browser and applies to the logbook, the login page and the admin page.</p>
-  <p><label>Theme
-  <select name="theme" id="theme-select">
-    <option value="light">Light</option>
-    <option value="dark">Dark</option>
-    <option value="vice">Vice Sty</option>
-    <option value="titanic">Titanic &mdash; 1912 wireless room</option>
-    <option value="marconi">Marconi &mdash; 1901 transatlantic spark</option>
-    <option value="tesla">Tesla &mdash; electric coil</option>
-    <option value="spark">Spark Gap &mdash; early radio</option>
-    <option value="pigpen">PigPen &mdash; the club's member groups</option>
-    <option value="brass">Brass Pounder &mdash; CW telegraph</option>
-  </select></label></p>
-</section>
+  <h3>Export DX ADIF</h3>
+  <p>Download your whole DX log as an .adi file, for your own logger or a backup. COUNTRY is written, the FP number is written into COMMENT as "FP#-1234" (so it round-trips through the DX import), and the Conf box is written as QSL_RCVD (Y/N). This export touches only your DX log.</p>
+  <p><a class="btn" href="index.php?action=export_dx_adif">Export DX ADIF</a></p>
+  </div>
 </section>
 <?php endif; ?>
 <script src="assets/was.js"></script>

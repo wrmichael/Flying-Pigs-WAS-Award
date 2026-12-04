@@ -16,6 +16,14 @@ function fpwas_mail($to, $subject, $body) {
         if (!is_dir($dir)) {
             @mkdir($dir, 0770, true);
         }
+        // Protect the log folder from web downloads, the same
+        // way the database folder is protected (the log can
+        // hold password emails). The helper lives in db.php;
+        // guard the call so mail.php still works if it is
+        // ever loaded on its own.
+        if (function_exists('fpwas_protect_db_dir')) {
+            fpwas_protect_db_dir($dir);
+        }
         $rec = '---- ' . gmdate('Y-m-d H:i:s') . " UTC ----\n"
             . 'To: ' . $to . "\n"
             . 'Subject: ' . $subject . "\n\n"

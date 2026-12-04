@@ -26,12 +26,32 @@ function fpwas_me() {
     );
 }
 
-// Logged in AND on the admin list in config.php?
-function fpwas_is_admin() {
+// Logged in AND an admin? Two sources, either one is enough:
+//   - the roster's super flag: the club's main database
+//     (read-only, when FPWAS_ROSTER_DB_PATH is set) or the
+//     local members table (members.csv) - a member with
+//     super=1 is an admin; or
+//   - the admin list in config.php (callsign + FP number).
+// The config list matters because AC9HP (Wayne, the award's
+// creator) is not flagged super in the roster, so he keeps
+// admin access through config. KF8FCC is flagged super=1 in
+// the roster, so he is an admin through the roster (Wayne
+// confirmed 2026-12-04 to leave him in).
+// $pdo is needed for the roster lookup; without it only the
+// config list is checked.
+function fpwas_is_admin(PDO $pdo = null) {
     if (!fpwas_logged_in()) {
         return false;
     }
-    return fpwas_is_admin_pair($_SESSION['fpwas_call'], (int)$_SESSION['fpwas_fpn']);
+    $call = $_SESSION['fpwas_call'];
+    $fp = (int)$_SESSION['fpwas_fpn'];
+    if ($pdo !== null) {
+        $member = fpwas_roster_lookup($pdo, $call, $fp);
+        if ($member && (int)$member['is_admin'] === 1) {
+            return true;
+        }
+    }
+    return fpwas_is_admin_pair($call, $fp);
 }
 
 function fpwas_do_login($user) {

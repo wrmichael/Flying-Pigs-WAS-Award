@@ -1,9 +1,13 @@
 <?php
 // ============================================================
 // Flying Pigs WAS Award - admin page (v2)
-// Admins log in with their callsign and password, exactly
-// like members; the (callsign, FP number) pair must also be
-// on the admin list in config.php.
+// One admin page for BOTH awards: it approves WAS
+// applications and DX applications. Admins log in with their
+// callsign and password, exactly like members; the (callsign,
+// FP number) pair must be an admin by either of two sources:
+// the roster's super flag (the club's main database, or the
+// local members table) OR the admin list in config.php.
+// See fpwas_is_admin() in auth.php.
 // ============================================================
 session_start();
 require_once __DIR__ . '/auth.php';
@@ -22,7 +26,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $action = isset($_POST['action']) ? $_POST['action'] : '';
 
-    if (fpwas_is_admin() && $action === 'approve') {
+    if (fpwas_is_admin($pdo) && $action === 'approve') {
         $id = (int)(isset($_POST['id']) ? $_POST['id'] : 0);
         $admin = fpwas_me()['call'];
         try {
@@ -50,7 +54,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         header('Location: admin.php?notice=' . urlencode($notice));
         exit;
-    } elseif (fpwas_is_admin() && $action === 'reject') {
+    } elseif (fpwas_is_admin($pdo) && $action === 'reject') {
         $id = (int)(isset($_POST['id']) ? $_POST['id'] : 0);
         $reason = trim(isset($_POST['reason']) ? $_POST['reason'] : '');
         $admin = fpwas_me()['call'];
@@ -75,7 +79,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         header('Location: admin.php?notice=' . urlencode($notice));
         exit;
-    } elseif (fpwas_is_admin() && $action === 'dx_approve') {
+    } elseif (fpwas_is_admin($pdo) && $action === 'dx_approve') {
         $id = (int)(isset($_POST['id']) ? $_POST['id'] : 0);
         $admin = fpwas_me()['call'];
         try {
@@ -103,7 +107,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         header('Location: admin.php?notice=' . urlencode($notice));
         exit;
-    } elseif (fpwas_is_admin() && $action === 'dx_reject') {
+    } elseif (fpwas_is_admin($pdo) && $action === 'dx_reject') {
         $id = (int)(isset($_POST['id']) ? $_POST['id'] : 0);
         $reason = trim(isset($_POST['reason']) ? $_POST['reason'] : '');
         $admin = fpwas_me()['call'];
@@ -135,7 +139,7 @@ if (!empty($_GET['notice'])) {
     $notice = $_GET['notice'];
 }
 
-$isAdmin = fpwas_is_admin();
+$isAdmin = fpwas_is_admin($pdo);
 $loggedIn = fpwas_logged_in();
 $pending = array();
 $approved = array();
@@ -181,9 +185,9 @@ if ($isAdmin) {
 <section class="panel">
   <h2>Admin login</h2>
   <?php if ($loggedIn): ?>
-    <p>You are logged in as <?php echo fpwas_esc(fpwas_me()['call']); ?> (FP# <?php echo fpwas_esc(fpwas_fmt_fp(fpwas_me()['fpn'])); ?>), but that callsign is not on the WAS admin list in config.php. Ask a club leader to add you, or log in as an admin below.</p>
+    <p>You are logged in as <?php echo fpwas_esc(fpwas_me()['call']); ?> (FP# <?php echo fpwas_esc(fpwas_fmt_fp(fpwas_me()['fpn'])); ?>), but that callsign is not an admin: admins are members flagged super in the club roster, plus the admin list in config.php. Ask a club leader to add you, or log in as an admin below.</p>
   <?php else: ?>
-    <p>Admins are the club leaders listed in config.php, plus Wayne. Log in with your callsign and the password that was emailed to you for this award system.</p>
+    <p>Admins are the members flagged super in the club roster, plus the admin list in config.php (which includes Wayne, the award's creator). Log in with your callsign and the password that was emailed to you for this award system.</p>
   <?php endif; ?>
   <form method="post" action="admin.php" class="login-form">
     <input type="hidden" name="action" value="login">

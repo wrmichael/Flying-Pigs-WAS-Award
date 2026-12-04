@@ -43,12 +43,24 @@ if (!defined('FPWAS_ROSTER_DB_PATH')) {
     define('FPWAS_ROSTER_DB_PATH', '');
 }
 
-// --- Award administrators -----------------------------------
+// --- Award administrators (v4) -----------------------------
 // Admins log in with their callsign and FP number, exactly
-// like members, but the pair must also be on this list.
-// Default: the three club leaders plus Wayne (AC9HP), the
-// award's creator. Edit the pairs here to change who can
-// approve awards. Each entry is array('CALL', fp_number).
+// like members. Admin access comes from EITHER of two
+// sources (see fpwas_is_admin() in auth.php):
+//   1. the roster's super flag: a member with super=1 in
+//      the club's main database (or the local members table
+//      when no main-DB path is set) is an admin; or
+//   2. this list below (callsign + FP number).
+// This list matters because AC9HP (Wayne, the award's
+// creator) is not flagged super in the roster, so he keeps
+// admin access through this list. KF8FCC is flagged super=1
+// in the roster, so he is an admin through the roster even
+// though he is not on this list (Wayne confirmed 2026-12-04
+// to leave him in). Edit the pairs here to add or remove
+// config-list admins. Each entry is array('CALL', fp_number).
+// The full admin list as of 2026-12-04: N8IE FP-6, KB9BVN
+// FP-57, W0EB FP-616, KF8FCC FP-5200 (roster super), AC9HP
+// FP-4286 (this list).
 define('FPWAS_ADMINS', serialize(array(
     array('N8IE', 6),      // Dan, Trustee
     array('KB9BVN', 57),   // Brian, Contest Admin

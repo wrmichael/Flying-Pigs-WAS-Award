@@ -1,7 +1,8 @@
 // Flying Pigs WAS Award - small helpers.
 // The Conf checkbox in each log row submits its own form when
 // changed; delete and apply already confirm inline in the HTML.
-// Tabs (Map & Summary / DX Award / ADIF Import / Export) and the
+// Tabs (WAS Award / DX Award) and their sub-tabs (Logbook /
+// Map / ADIF Import / Export, inside each award) and the
 // display theme live here too. The theme is a class on <body>
 // and is remembered in localStorage, so it applies on the
 // logbook, login and admin pages.
@@ -13,7 +14,10 @@
     el.addEventListener('input', function () { el.value = el.value.toUpperCase(); });
   });
 
-  // ---- Tabs (bottom of the logbook page) ----
+  // ---- Tabs (WAS Award / DX Award) ----
+  // Top-level: one panel visible at a time, WAS Award by
+  // default (the server also sets the active tab from
+  // ?tab=, so a POST redirect lands on the right tab).
   var tabBtns = document.querySelectorAll('.tab-btn');
   var tabPanels = document.querySelectorAll('.tab-panel');
   if (tabBtns.length && tabPanels.length) {
@@ -32,10 +36,35 @@
     });
   }
 
+  // ---- Sub-tabs (Logbook / Map / ADIF Import / Export) ----
+  // Inside each award tab. The same sub-tab kind is active in
+  // both awards (the server also sets it from ?subtab=, so a
+  // POST redirect lands on the right sub-tab). Clicking a
+  // sub-tab button switches that sub-tab in both awards; only
+  // the visible award tab matters.
+  var subtabBtns = document.querySelectorAll('.subtab-btn');
+  var subtabPanels = document.querySelectorAll('.subtab-panel');
+  if (subtabBtns.length && subtabPanels.length) {
+    subtabBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var kind = btn.getAttribute('data-subtab');
+        subtabBtns.forEach(function (b) {
+          var on = b.getAttribute('data-subtab') === kind;
+          b.classList.toggle('active', on);
+          b.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+        subtabPanels.forEach(function (p) {
+          p.hidden = (p.getAttribute('data-subtab') !== kind);
+        });
+      });
+    });
+  }
+
   // ---- Display theme ----
   // Nine themes: Light, Dark, Vice Sty, Titanic, Marconi, Tesla,
   // Spark Gap, PigPen, Brass Pounder. The picker is a <select>
-  // in the ADIF Import / Export tab.
+  // in the account bar above the tabs, so it is reachable
+  // from either award (and from the login page).
   var THEMES = ['light', 'dark', 'vice', 'titanic', 'marconi', 'tesla', 'spark', 'pigpen', 'brass'];
   var stored = null;
   try { stored = localStorage.getItem('fpwas-theme'); } catch (e) { stored = null; }

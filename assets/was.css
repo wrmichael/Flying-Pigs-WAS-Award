@@ -231,8 +231,14 @@ table.log tr.add-row td { background: var(--input-row-bg); }
 table.log input, table.log select { padding: 4px; font-size: 14px; max-width: 100%; }
 .conf-form { display: inline; }
 
-/* Tabs at the bottom of the logbook page. */
-.tabs { display: flex; gap: 6px; margin: 18px 0 0; }
+/* Persistent account + theme bar above the tabs. The member
+   line (name, FP#, Admin page, Log out) is on the left when
+   logged in; the theme picker is always on the right. */
+.account-bar { display: flex; flex-wrap: wrap; gap: 6px 24px; align-items: center; justify-content: space-between; margin: 8px 0 0; padding: 6px 2px; font-size: 14px; }
+.account-bar .theme-picker { margin-left: auto; }
+
+/* Top-level tabs (WAS Award / DX Award). */
+.tabs { display: flex; gap: 6px; margin: 4px 0 0; }
 .tab-btn {
   padding: 9px 18px; font-size: 15px; cursor: pointer;
   background: var(--tab-inactive-bg); color: var(--ink);
@@ -245,8 +251,24 @@ table.log input, table.log select { padding: 4px; font-size: 14px; max-width: 10
 }
 .tab-panel { border-radius: 0 10px 10px 10px; }
 .tab-panel[hidden] { display: none; }
-.theme-picker label { display: inline-block; margin-right: 16px; font-size: 15px; }
-.theme-picker input { margin-right: 5px; }
+
+/* Sub-tabs inside each award tab (Logbook / Map / ADIF
+   Import / Export). Smaller than the top-level tabs; the
+   same sub-tab kind is active in both awards. */
+.subtabs { display: flex; gap: 6px; margin: 12px 0 0; flex-wrap: wrap; }
+.subtab-btn {
+  padding: 7px 14px; font-size: 14px; cursor: pointer;
+  background: var(--tab-inactive-bg); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 8px;
+}
+.subtab-btn.active {
+  background: var(--accent); color: var(--accent-ink); border-color: var(--accent);
+  font-weight: bold;
+}
+.subtab-panel { padding-top: 4px; }
+.subtab-panel[hidden] { display: none; }
+
+.theme-picker label { display: inline-block; font-size: 15px; }
 
 .state-grid {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
@@ -272,6 +294,13 @@ table.log input, table.log select { padding: 4px; font-size: 14px; max-width: 10
 .summary-line { font-size: 17px; }
 .map-wrap { margin: 10px 0 4px; }
 .usmap { width: 100%; height: auto; display: block; background: var(--map-bg); border: 1px solid var(--line); border-radius: 8px; }
+.worldmap { width: 100%; height: auto; display: block; background: var(--map-bg); border: 1px solid var(--line); border-radius: 8px; }
+.map-country { stroke: var(--map-stroke); stroke-width: 2; }
+.map-country.st-missing { fill: var(--map-missing); }
+.map-country.st-worked { fill: var(--map-worked); }
+.map-country.st-confirmed { fill: var(--map-confirmed); }
+.map-country.st-javelina { fill: var(--map-javelina); }
+.map-country:hover { stroke: var(--accent); stroke-width: 3; }
 .map-state { stroke: var(--map-stroke); stroke-width: 1.2; }
 .map-state.st-missing { fill: var(--map-missing); }
 .map-state.st-worked { fill: var(--map-worked); }
@@ -294,6 +323,6 @@ table.log input, table.log select { padding: 4px; font-size: 14px; max-width: 10
 .import-form input[type="file"] { margin: 0 8px; }
 @media print {
   body { background: #fff; }
-  .banner, .btn, .no-print { display: none !important; }
+  .banner, .btn, .no-print, .account-bar, .tabs, .subtabs { display: none !important; }
   .panel { border: none; padding: 0; }
 }

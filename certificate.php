@@ -33,7 +33,7 @@ if ($app && $app['status'] === 'approved') {
         && (int)fpwas_me()['fpn'] === (int)$app['applicant_fpn']) {
         $allowed = true; // the award holder
     }
-    if (fpwas_is_admin()) {
+    if (fpwas_is_admin($pdo)) {
         $allowed = true; // an admin
     }
 }
