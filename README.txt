@@ -38,7 +38,11 @@ LAYOUT AND THEMES
   below the banner: "WAS Award" and "DX Award". The WAS
   Award tab is open by default. Each award tab has its own
   three sub-tabs: "Logbook" (the Add QSO form and the log
-  table, with Edit, Delete and Conf on each row), "Map &
+  table, with Edit, Delete and Conf on each row, plus a
+  "Delete all QSOs" button below the table that removes
+  every QSO in that award's log for the logged-in member
+  only, after a confirmation - use it to clear a test log;
+  applications and certificates are not affected), "Map &
   Summary" for WAS (the progress summary, US map, state
   grid, Apply button and holders list) or "Map" for DX (the
   country summary, world map, Apply button and holders
@@ -311,6 +315,12 @@ ADIF IMPORT
   already in the member's log (same call, date and UTC) is
   skipped as a duplicate. Import only ever touches the
   logged-in member's own log.
+- A test file, was-test-50-states.adi (in the award
+  folder, not in the GitHub repo), imports 50 FT8 QSOs -
+  one per US state, each with a real living FP member and
+  FP# - and earns a full 50/50 WAS award. Import it, test
+  the apply/approve/certificate flow, then clear it with
+  the "Delete all QSOs" button in the Logbook sub-tab.
 - After import the page shows: imported N, duplicates
   skipped M, invalid K with reasons, and L records imported
   as Javelina, each with an Edit link.

@@ -214,6 +214,8 @@ a { color: var(--link); }
 .btn-big { padding: 12px 22px; font-size: 18px; }
 .btn-danger { background: #b02a1e; border-color: #b02a1e; }
 body.theme-dark .btn-danger, body.theme-vice .btn-danger { background: #c23a2a; border-color: #c23a2a; }
+.danger-zone { margin-top: 20px; padding-top: 14px; border-top: 2px solid var(--line); }
+.danger-zone .fine { margin-left: 10px; }
 .inline-form { display: inline; }
 .login-form label { display: inline-block; margin-right: 12px; font-weight: bold; }
 .login-form input { padding: 6px; margin-left: 4px; font-size: 15px; }

@@ -244,6 +244,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $stmt->execute(array(':id' => $id, ':c' => $me['call'], ':f' => $me['fpn']));
         header('Location: index.php?notice=' . urlencode('QSO deleted.'));
         exit;
+    } elseif (fpwas_logged_in() && $action === 'delete_all') {
+        // Mass delete: every WAS QSO owned by the logged-in
+        // member only. Never touches another member's rows,
+        // and never touches applications or certificates.
+        $me = fpwas_me();
+        $stmt = $pdo->prepare("DELETE FROM qsos WHERE owner_call = :c AND owner_fpn = :f");
+        $stmt->execute(array(':c' => $me['call'], ':f' => $me['fpn']));
+        header('Location: index.php?notice=' . urlencode('All your WAS QSOs have been deleted.'));
+        exit;
     } elseif (fpwas_logged_in() && $action === 'conf') {
         $id = (int)(isset($_POST['id']) ? $_POST['id'] : 0);
         $conf = !empty($_POST['confirmed']) ? 1 : 0;
@@ -396,6 +405,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $stmt = $pdo->prepare("DELETE FROM dx_qsos WHERE id = :id AND owner_call = :c AND owner_fpn = :f");
         $stmt->execute(array(':id' => $id, ':c' => $me['call'], ':f' => $me['fpn']));
         header('Location: index.php?tab=dx&notice=' . urlencode('DX QSO deleted.'));
+        exit;
+    } elseif (fpwas_logged_in() && $action === 'dx_delete_all') {
+        // Mass delete: every DX QSO owned by the logged-in
+        // member only. Never touches another member's rows,
+        // the WAS log, or applications or certificates.
+        $me = fpwas_me();
+        $stmt = $pdo->prepare("DELETE FROM dx_qsos WHERE owner_call = :c AND owner_fpn = :f");
+        $stmt->execute(array(':c' => $me['call'], ':f' => $me['fpn']));
+        header('Location: index.php?tab=dx&notice=' . urlencode('All your DX QSOs have been deleted.'));
         exit;
     } elseif (fpwas_logged_in() && $action === 'dx_conf') {
         $id = (int)(isset($_POST['id']) ? $_POST['id'] : 0);
@@ -939,6 +957,15 @@ $dxHolders = $pdo->query(
       <tr><td colspan="13">No QSOs logged yet. Add your first one above, or import an ADIF file.</td></tr>
       <?php endif; ?>
   </table>
+  <?php if (!empty($qsos)): ?>
+  <p class="danger-zone">
+    <form method="post" action="index.php" class="inline-form" onsubmit="return confirm('Delete ALL of your WAS QSOs? This removes your whole WAS logbook and cannot be undone.');">
+      <input type="hidden" name="action" value="delete_all">
+      <button type="submit" class="btn btn-danger">Delete all QSOs</button>
+    </form>
+    <span class="fine">Deletes every QSO in your WAS logbook. Your applications and certificates are not affected.</span>
+  </p>
+  <?php endif; ?>
   </div>
   <div class="subtab-panel" id="subtab-was-map" data-subtab="map" role="tabpanel"<?php echo $activeSubtab === 'map' ? '' : ' hidden'; ?>>
 
@@ -1174,6 +1201,15 @@ $dxHolders = $pdo->query(
       <tr><td colspan="13">No DX QSOs logged yet. Add your first one above, or import an ADIF file below.</td></tr>
       <?php endif; ?>
   </table>
+  <?php if (!empty($dxQsos)): ?>
+  <p class="danger-zone">
+    <form method="post" action="index.php" class="inline-form" onsubmit="return confirm('Delete ALL of your DX QSOs? This removes your whole DX logbook and cannot be undone.');">
+      <input type="hidden" name="action" value="dx_delete_all">
+      <button type="submit" class="btn btn-danger">Delete all DX QSOs</button>
+    </form>
+    <span class="fine">Deletes every QSO in your DX logbook. Your DX applications and certificates are not affected.</span>
+  </p>
+  <?php endif; ?>
   </div>
   <div class="subtab-panel" id="subtab-dx-map" data-subtab="map" role="tabpanel"<?php echo $activeSubtab === 'map' ? '' : ' hidden'; ?>>
 
