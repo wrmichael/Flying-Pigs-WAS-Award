@@ -2,9 +2,12 @@
 // ============================================================
 // Flying Pigs WAS Award - ADIF import
 // Parses .adi files (fields <NAME:LEN>value, records end
-// with <EOR>) and maps them onto the logbook's QSO fields.
+// with <EOR>) and maps them onto the logbook's QSO fields
+// (WAS) and the DX logbook's QSO fields (DX Award).
 // No database access here - index.php validates each mapped
 // record exactly as it validates a manually added QSO.
+// The FP-number helper fpwas_parse_fp() lives in db.php and
+// is loaded (via auth.php) before this file in index.php.
 // ============================================================
 
 // Clean one value for ADIF output: angle brackets would break
@@ -42,6 +45,32 @@ function fpwas_parse_adif($text) {
         }
     }
     return $records;
+}
+
+// Pull an FP number out of an ADIF record. The club writes
+// FP numbers with a minus sign (FP#-1234), so all of these
+// count: "FP#1234", "FP 1234", "FP#-1234", "FP# -1234".
+// Dedicated fields (APP_FP_NUMBER, FP) are tried first - a
+// bare value there ("-1234" or "1234") counts too - then the
+// COMMENT is searched for an FP# pattern. Returns the
+// negative digit string (e.g. "-1234", the storage format),
+// or '' when no FP number is found.
+function fpwas_adif_fp($rec) {
+    if (isset($rec['APP_FP_NUMBER']) && trim($rec['APP_FP_NUMBER']) !== '') {
+        $f = fpwas_parse_fp($rec['APP_FP_NUMBER']);
+        if ($f !== '') { return $f; }
+    }
+    if (isset($rec['FP']) && trim($rec['FP']) !== '') {
+        $f = fpwas_parse_fp($rec['FP']);
+        if ($f !== '') { return $f; }
+    }
+    $src = isset($rec['COMMENT']) ? $rec['COMMENT'] : '';
+    if (isset($rec['APP_FP_NUMBER'])) { $src .= ' ' . $rec['APP_FP_NUMBER']; }
+    if (isset($rec['FP'])) { $src .= ' FP#' . $rec['FP']; }
+    if (preg_match('/FP\s*#?\s*-?\s*(\d{1,5})/i', $src, $mm)) {
+        return '-' . (int)$mm[1];
+    }
+    return '';
 }
 
 // Map an ADIF mode (plus SUBMODE) onto the logbook's modes:
@@ -88,9 +117,10 @@ function fpwas_adif_mode($mode, $submode, &$note) {
 // fpwas_validate_qso() expects, plus 'confirmed'.
 // - FREQ (MHz) becomes KHz (x1000, decimals kept).
 // - FP# is not a standard ADIF field: it is looked for in
-//   COMMENT as "FP#1234" or "FP 1234" (or an APP_FP_NUMBER
-//   field when present); otherwise it stays blank, and the
-//   user can add it afterwards by editing the record.
+//   COMMENT as "FP#1234", "FP 1234", "FP#-1234" or
+//   "FP# -1234" (or an APP_FP_NUMBER field when present);
+//   otherwise it stays blank, and the user can add it
+//   afterwards by editing the record.
 // - QSL_RCVD=Y marks the QSO confirmed.
 // - A missing RST defaults to 599 and is noted in the
 //   comment, so the record is not silently invented.
@@ -140,17 +170,70 @@ function fpwas_adif_to_qso($rec) {
     $q['spc'] = isset($rec['STATE']) ? $rec['STATE'] : '';
     $q['comment'] = isset($rec['COMMENT']) ? $rec['COMMENT'] : '';
 
-    $q['fp'] = '';
-    $fpsrc = $q['comment'];
-    if (isset($rec['APP_FP_NUMBER'])) {
-        $fpsrc .= ' ' . $rec['APP_FP_NUMBER'];
+    $q['fp'] = fpwas_adif_fp($rec);
+
+    $q['confirmed'] = (!empty($rec['QSL_RCVD']) && strtoupper(trim($rec['QSL_RCVD'])) === 'Y') ? 1 : 0;
+
+    if (!empty($notes)) {
+        $q['comment'] = trim($q['comment'] . ($q['comment'] !== '' ? ' ' : '') . '[' . implode('; ', $notes) . ']');
     }
-    if (isset($rec['FP'])) {
-        $fpsrc .= ' FP#' . $rec['FP'];
+    return $q;
+}
+
+// Map one parsed ADIF record onto DX logbook QSO fields.
+// Same as fpwas_adif_to_qso, but for the DX Award: the
+// Country comes from COUNTRY (or DXCC), and there is no
+// STATE/SPC - DX means outside the US and Canada. FP# is
+// read from COMMENT the same way (fpwas_adif_fp). Returns
+// array($qso, $note) with the keys fpwas_validate_dx_qso()
+// expects, plus 'confirmed'.
+function fpwas_adif_to_dx_qso($rec) {
+    $q = array();
+    $notes = array();
+
+    $q['callsign'] = isset($rec['CALL']) ? $rec['CALL'] : '';
+
+    $d = isset($rec['QSO_DATE']) ? preg_replace('/\D/', '', $rec['QSO_DATE']) : '';
+    if (preg_match('/^(\d{4})(\d{2})(\d{2})$/', $d, $mm)) {
+        $q['qso_date'] = $mm[1] . '-' . $mm[2] . '-' . $mm[3];
+    } else {
+        $q['qso_date'] = $d;
     }
-    if (preg_match('/FP\s*#?\s*(\d{1,5})/i', $fpsrc, $mm)) {
-        $q['fp'] = $mm[1];
+
+    $t = isset($rec['TIME_ON']) ? preg_replace('/\D/', '', $rec['TIME_ON']) : '';
+    $q['utc'] = substr($t, 0, 4);
+
+    foreach (array('rst_sent' => 'RST_SENT', 'rst_rcvd' => 'RST_RCVD') as $k => $f) {
+        if (isset($rec[$f]) && trim($rec[$f]) !== '') {
+            $q[$k] = $rec[$f];
+        } else {
+            $q[$k] = '599';
+            $notes[] = ($k === 'rst_sent' ? 'Sent RST' : 'Rcvd RST') . ' not in ADIF, set to 599';
+        }
     }
+
+    $freq = isset($rec['FREQ']) ? (float)$rec['FREQ'] : 0;
+    if ($freq > 0) {
+        $q['khz'] = rtrim(rtrim(number_format($freq * 1000, 4, '.', ''), '0'), '.');
+    } else {
+        $q['khz'] = '';
+    }
+
+    $modeNote = '';
+    $q['mode'] = fpwas_adif_mode(
+        isset($rec['MODE']) ? $rec['MODE'] : '',
+        isset($rec['SUBMODE']) ? $rec['SUBMODE'] : '',
+        $modeNote
+    );
+    if ($modeNote !== '') {
+        $notes[] = $modeNote;
+    }
+
+    $q['name'] = isset($rec['NAME']) ? $rec['NAME'] : '';
+    $q['country'] = isset($rec['COUNTRY']) ? $rec['COUNTRY'] : (isset($rec['DXCC']) ? $rec['DXCC'] : '');
+    $q['comment'] = isset($rec['COMMENT']) ? $rec['COMMENT'] : '';
+
+    $q['fp'] = fpwas_adif_fp($rec);
 
     $q['confirmed'] = (!empty($rec['QSL_RCVD']) && strtoupper(trim($rec['QSL_RCVD'])) === 'Y') ? 1 : 0;
 

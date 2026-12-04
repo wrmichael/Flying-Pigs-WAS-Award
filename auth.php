@@ -95,7 +95,7 @@ function fpwas_auth_post(PDO $pdo, $self) {
         exit;
     } elseif ($action === 'request_password') {
         $call = fpwas_normalise_callsign(isset($_POST['callsign']) ? $_POST['callsign'] : '');
-        $fp = isset($_POST['fp']) ? preg_replace('/\D/', '', $_POST['fp']) : '';
+        $fp = fpwas_parse_fp(isset($_POST['fp']) ? $_POST['fp'] : '');
         $email = trim(isset($_POST['email']) ? $_POST['email'] : '');
         if ($call === '' || $fp === '' || $email === '') {
             $errors[] = 'Enter your callsign, FP number and email address.';
@@ -104,7 +104,11 @@ function fpwas_auth_post(PDO $pdo, $self) {
         } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $errors[] = 'That email address does not look valid.';
         } else {
-            $member = fpwas_lookup_member($pdo, $call, (int)$fp);
+            // The roster lookup reads from whichever roster
+            // source is configured: the club's main database
+            // (read-only) when FPWAS_ROSTER_DB_PATH is set,
+            // else the local members table (members.csv).
+            $member = fpwas_roster_lookup($pdo, $call, (int)$fp);
             if (!$member) {
                 $errors[] = 'That callsign and FP number do not match the club roster. Check your FP number and try again.';
             } elseif ((int)$member['is_sk'] === 1) {
@@ -118,7 +122,7 @@ function fpwas_auth_post(PDO $pdo, $self) {
                      VALUES (:c, :f, :n, :e, :h, :t, :t)"
                 );
                 $stmt->execute(array(
-                    ':c' => $member['callsign'], ':f' => (int)$member['fpn'],
+                    ':c' => $member['callsign'], ':f' => -abs((int)$member['fpn']),
                     ':n' => $member['firstname'], ':e' => $email,
                     ':h' => password_hash($password, PASSWORD_DEFAULT),
                     ':t' => time(),
@@ -127,7 +131,7 @@ function fpwas_auth_post(PDO $pdo, $self) {
                 $body = "Hello " . $member['firstname'] . " (" . $member['callsign'] . "),\n\n"
                     . "Here is your password for the Flying Pigs Worked All States award logbook.\n\n"
                     . 'Callsign: ' . $member['callsign'] . "\n"
-                    . 'FP#: ' . (int)$member['fpn'] . "\n"
+                    . 'FP#: ' . fpwas_fmt_fp($member['fpn']) . "\n"
                     . 'Password: ' . $password . "\n\n"
                     . "Log in here:\n" . fpwas_base_url() . "/index.php\n\n"
                     . "This password is only for the Worked All States award system.\n"
@@ -142,7 +146,7 @@ function fpwas_auth_post(PDO $pdo, $self) {
         }
     } elseif ($action === 'forgot') {
         $call = fpwas_normalise_callsign(isset($_POST['callsign']) ? $_POST['callsign'] : '');
-        $fp = isset($_POST['fp']) ? preg_replace('/\D/', '', $_POST['fp']) : '';
+        $fp = fpwas_parse_fp(isset($_POST['fp']) ? $_POST['fp'] : '');
         $email = trim(isset($_POST['email']) ? $_POST['email'] : '');
         // Generic message either way: do not reveal whether an
         // account exists for the pair.
@@ -159,7 +163,7 @@ function fpwas_auth_post(PDO $pdo, $self) {
                 $body = "Hello " . $user['name'] . " (" . $user['callsign'] . "),\n\n"
                     . "Here is your new password for the Flying Pigs Worked All States award logbook.\n\n"
                     . 'Callsign: ' . $user['callsign'] . "\n"
-                    . 'FP#: ' . (int)$user['fp_number'] . "\n"
+                    . 'FP#: ' . fpwas_fmt_fp($user['fp_number']) . "\n"
                     . 'Password: ' . $password . "\n\n"
                     . "Log in here:\n" . fpwas_base_url() . "/index.php\n\n"
                     . "Your old password no longer works.\n\n"

@@ -16,7 +16,32 @@ define('FPWAS_DB_PATH', dirname(__DIR__) . '/fpwas-data/was.sqlite');
 
 // CSV roster used by install.php to seed the members table.
 // Columns: fpn,callsign,firstname,state,is_sk,is_admin
+// This file is NOT in the GitHub repository (member privacy).
+// The installer provides their own roster file, or sets the
+// main-database path below. See README.txt.
 define('FPWAS_MEMBERS_CSV', __DIR__ . '/members.csv');
+
+// --- Roster source: main database (v3) ----------------------
+// Path to the club's MAIN member database (fpqrp.sqlite3,
+// the live roster in the /members folder on the server).
+// When this is set and the file is readable, the roster is
+// read from that file READ-ONLY - the system only ever
+// selects fpn, callsign, firstname, state, super from it,
+// never passwd, email, phone or address, and never writes
+// to it. When it is empty or the file is not readable, the
+// local members table (seeded from members.csv by
+// install.php) is used instead.
+// The path is server-side only and is NEVER in the repo:
+// install.php prompts for it and writes it to
+// config.local.php (a file install.php creates on the
+// server; it is not shipped). Default: '' (local table).
+// A server-side config.local.php may set this first.
+if (file_exists(__DIR__ . '/config.local.php')) {
+    require __DIR__ . '/config.local.php';
+}
+if (!defined('FPWAS_ROSTER_DB_PATH')) {
+    define('FPWAS_ROSTER_DB_PATH', '');
+}
 
 // --- Award administrators -----------------------------------
 // Admins log in with their callsign and FP number, exactly
@@ -33,6 +58,27 @@ define('FPWAS_ADMINS', serialize(array(
 
 // Prefix for certificate numbers: WAS-001, WAS-002, ...
 define('FPWAS_CERT_PREFIX', 'WAS-');
+
+// --- DX Award (v3) ------------------------------------------
+// APPROVED by the club leaders (N8IE, KB9BVN, W0EB) on
+// 2026-12-04. DX means a station OUTSIDE the US and Canada
+// (the club's PigWalk rule: "Canada:US Contacts not
+// considered DX"). A DX QSO counts only when the other
+// station has an FP number (both sides QRP and FP member to
+// count, same as WAS/WAP); a Javelina (no FP#) is logged but
+// does not count. The award counts DISTINCT countries worked
+// (case-insensitive). Levels are applied for in turn: the
+// member applies for the next level once they have worked
+// that many countries, and each level earns its own
+// certificate (DX-001, DX-002, ...). Change the numbers or
+// names here to change the award.
+define('FPWAS_DX_CERT_PREFIX', 'DX-');
+define('FPWAS_DX_LEVELS', serialize(array(
+    array(10, 'Piglet'),     // 10 countries
+    array(25, 'Hog'),        // 25 countries
+    array(50, 'Boar'),       // 50 countries
+    array(100, 'Flying Pig'),// 100 countries
+)));
 
 // --- Mail -----------------------------------------------------
 // "From" address for the emails this system sends (account
@@ -63,3 +109,4 @@ define('FPWAS_ADMIN_EMAILS', serialize(array(
 // --- Logbook limits -----------------------------------------
 define('FPWAS_MAX_COMMENT_CHARS', 200);
 define('FPWAS_MAX_NAME_CHARS', 30);
+define('FPWAS_DX_MAX_COUNTRY_CHARS', 60);

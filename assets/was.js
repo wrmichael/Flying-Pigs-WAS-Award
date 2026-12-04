@@ -1,10 +1,10 @@
 // Flying Pigs WAS Award - small helpers.
 // The Conf checkbox in each log row submits its own form when
 // changed; delete and apply already confirm inline in the HTML.
-// Tabs (Map & Summary / ADIF Import / Export) and the display
-// theme (Light / Dark / Vice Sty) live here too. The theme is a
-// class on <body> and is remembered in localStorage, so it
-// applies on the logbook, login and admin pages.
+// Tabs (Map & Summary / DX Award / ADIF Import / Export) and the
+// display theme live here too. The theme is a class on <body>
+// and is remembered in localStorage, so it applies on the
+// logbook, login and admin pages.
 (function () {
   'use strict';
 
@@ -33,25 +33,30 @@
   }
 
   // ---- Display theme ----
-  var THEMES = ['light', 'dark', 'vice'];
+  // Nine themes: Light, Dark, Vice Sty, Titanic, Marconi, Tesla,
+  // Spark Gap, PigPen, Brass Pounder. The picker is a <select>
+  // in the ADIF Import / Export tab.
+  var THEMES = ['light', 'dark', 'vice', 'titanic', 'marconi', 'tesla', 'spark', 'pigpen', 'brass'];
   var stored = null;
   try { stored = localStorage.getItem('fpwas-theme'); } catch (e) { stored = null; }
   if (THEMES.indexOf(stored) === -1) { stored = 'light'; }
 
   function applyTheme(name) {
-    document.body.classList.remove('theme-light', 'theme-dark', 'theme-vice');
-    document.body.classList.add('theme-' + name);
-    document.querySelectorAll('input[name="theme"]').forEach(function (r) {
-      r.checked = (r.value === name);
+    THEMES.forEach(function (t) {
+      document.body.classList.remove('theme-' + t);
     });
+    document.body.classList.add('theme-' + name);
+    var sel = document.getElementById('theme-select');
+    if (sel) { sel.value = name; }
   }
   applyTheme(stored);
 
-  document.querySelectorAll('input[name="theme"]').forEach(function (r) {
-    r.addEventListener('change', function () {
-      if (THEMES.indexOf(r.value) === -1) { return; }
-      applyTheme(r.value);
-      try { localStorage.setItem('fpwas-theme', r.value); } catch (e) { /* private mode */ }
+  var sel = document.getElementById('theme-select');
+  if (sel) {
+    sel.addEventListener('change', function () {
+      if (THEMES.indexOf(sel.value) === -1) { return; }
+      applyTheme(sel.value);
+      try { localStorage.setItem('fpwas-theme', sel.value); } catch (e) { /* private mode */ }
     });
-  });
+  }
 })();

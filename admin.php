@@ -75,6 +75,59 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         header('Location: admin.php?notice=' . urlencode($notice));
         exit;
+    } elseif (fpwas_is_admin() && $action === 'dx_approve') {
+        $id = (int)(isset($_POST['id']) ? $_POST['id'] : 0);
+        $admin = fpwas_me()['call'];
+        try {
+            $pdo->beginTransaction();
+            $stmt = $pdo->prepare("SELECT * FROM dx_applications WHERE id = :id");
+            $stmt->execute(array(':id' => $id));
+            $app = $stmt->fetch();
+            if (!$app) {
+                throw new RuntimeException('DX application not found.');
+            }
+            if ($app['status'] !== 'pending') {
+                throw new RuntimeException('That DX application is no longer pending (status: ' . $app['status'] . ').');
+            }
+            $cert = fpwas_dx_next_cert_number($pdo);
+            $stmt = $pdo->prepare(
+                "UPDATE dx_applications SET status = 'approved', cert_number = :cert,
+                 approved_by = :by, approved_at = :t WHERE id = :id"
+            );
+            $stmt->execute(array(':cert' => $cert, ':by' => $admin, ':t' => time(), ':id' => $id));
+            $pdo->commit();
+            $notice = 'Approved DX ' . $app['level_name'] . ' for ' . $app['applicant_call'] . ' - certificate ' . $cert . ' issued.';
+        } catch (Exception $e) {
+            if ($pdo->inTransaction()) { $pdo->rollBack(); }
+            $errors[] = $e->getMessage();
+        }
+        header('Location: admin.php?notice=' . urlencode($notice));
+        exit;
+    } elseif (fpwas_is_admin() && $action === 'dx_reject') {
+        $id = (int)(isset($_POST['id']) ? $_POST['id'] : 0);
+        $reason = trim(isset($_POST['reason']) ? $_POST['reason'] : '');
+        $admin = fpwas_me()['call'];
+        if ($reason === '') {
+            $errors[] = 'Give a reason - the applicant will see it.';
+        } else {
+            $stmt = $pdo->prepare("SELECT * FROM dx_applications WHERE id = :id");
+            $stmt->execute(array(':id' => $id));
+            $app = $stmt->fetch();
+            if (!$app) {
+                $errors[] = 'DX application not found.';
+            } elseif ($app['status'] !== 'pending') {
+                $errors[] = 'That DX application is no longer pending (status: ' . $app['status'] . ').';
+            } else {
+                $stmt = $pdo->prepare(
+                    "UPDATE dx_applications SET status = 'rejected', reject_reason = :r,
+                     rejected_by = :by, rejected_at = :t WHERE id = :id"
+                );
+                $stmt->execute(array(':r' => $reason, ':by' => $admin, ':t' => time(), ':id' => $id));
+                $notice = 'DX application from ' . $app['applicant_call'] . ' rejected.';
+            }
+        }
+        header('Location: admin.php?notice=' . urlencode($notice));
+        exit;
     }
 }
 
@@ -87,10 +140,16 @@ $loggedIn = fpwas_logged_in();
 $pending = array();
 $approved = array();
 $rejected = array();
+$dxPending = array();
+$dxApproved = array();
+$dxRejected = array();
 if ($isAdmin) {
     $pending = $pdo->query("SELECT * FROM applications WHERE status = 'pending' ORDER BY applied_at ASC")->fetchAll();
     $approved = $pdo->query("SELECT * FROM applications WHERE status = 'approved' ORDER BY cert_number ASC")->fetchAll();
     $rejected = $pdo->query("SELECT * FROM applications WHERE status = 'rejected' ORDER BY rejected_at DESC LIMIT 20")->fetchAll();
+    $dxPending = $pdo->query("SELECT * FROM dx_applications WHERE status = 'pending' ORDER BY applied_at ASC")->fetchAll();
+    $dxApproved = $pdo->query("SELECT * FROM dx_applications WHERE status = 'approved' ORDER BY cert_number ASC")->fetchAll();
+    $dxRejected = $pdo->query("SELECT * FROM dx_applications WHERE status = 'rejected' ORDER BY rejected_at DESC LIMIT 20")->fetchAll();
 }
 ?>
 <!DOCTYPE html>
@@ -122,7 +181,7 @@ if ($isAdmin) {
 <section class="panel">
   <h2>Admin login</h2>
   <?php if ($loggedIn): ?>
-    <p>You are logged in as <?php echo fpwas_esc(fpwas_me()['call']); ?> (FP# <?php echo (int)fpwas_me()['fpn']; ?>), but that callsign is not on the WAS admin list in config.php. Ask a club leader to add you, or log in as an admin below.</p>
+    <p>You are logged in as <?php echo fpwas_esc(fpwas_me()['call']); ?> (FP# <?php echo fpwas_esc(fpwas_fmt_fp(fpwas_me()['fpn'])); ?>), but that callsign is not on the WAS admin list in config.php. Ask a club leader to add you, or log in as an admin below.</p>
   <?php else: ?>
     <p>Admins are the club leaders listed in config.php, plus Wayne. Log in with your callsign and the password that was emailed to you for this award system.</p>
   <?php endif; ?>
@@ -136,7 +195,7 @@ if ($isAdmin) {
 </section>
 <?php else: ?>
 <section class="panel">
-  <h2>Admin: <?php echo fpwas_esc(fpwas_me()['call']); ?> (FP# <?php echo (int)fpwas_me()['fpn']; ?>)</h2>
+  <h2>Admin: <?php echo fpwas_esc(fpwas_me()['call']); ?> (FP# <?php echo fpwas_esc(fpwas_fmt_fp(fpwas_me()['fpn'])); ?>)</h2>
   <p><a href="index.php">&larr; Member logbook</a> &nbsp;|&nbsp;
   <form method="post" action="admin.php" class="inline-form"><input type="hidden" name="action" value="logout"><button type="submit" class="btn btn-small">Log out</button></form></p>
 
@@ -147,7 +206,7 @@ if ($isAdmin) {
     <?php foreach ($pending as $app): ?>
     <?php $snap = json_decode($app['snapshot'], true); if (!is_array($snap)) { $snap = array(); } ?>
     <div class="app">
-      <h4><?php echo fpwas_esc($app['applicant_call']); ?> &mdash; <?php echo fpwas_esc($app['applicant_name']); ?>, FP# <?php echo (int)$app['applicant_fpn']; ?> &mdash; applied <?php echo date('Y-m-d H:i', (int)$app['applied_at']); ?> UTC</h4>
+      <h4><?php echo fpwas_esc($app['applicant_call']); ?> &mdash; <?php echo fpwas_esc($app['applicant_name']); ?>, FP# <?php echo fpwas_esc(fpwas_fmt_fp($app['applicant_fpn'])); ?> &mdash; applied <?php echo date('Y-m-d H:i', (int)$app['applied_at']); ?> UTC</h4>
       <table class="log">
         <tr><th>State</th><th>Call</th><th>Date</th><th>UTC</th><th>Mode</th><th>Conf</th></tr>
         <?php foreach ($states as $code => $name): ?>
@@ -206,7 +265,7 @@ if ($isAdmin) {
         <td><?php echo fpwas_esc($a['cert_number']); ?></td>
         <td><?php echo fpwas_esc($a['applicant_call']); ?></td>
         <td><?php echo fpwas_esc($a['applicant_name']); ?></td>
-        <td><?php echo (int)$a['applicant_fpn']; ?></td>
+        <td><?php echo fpwas_esc(fpwas_fmt_fp($a['applicant_fpn'])); ?></td>
         <td><?php echo fpwas_esc($a['approved_by']); ?></td>
         <td><?php echo $a['approved_at'] ? date('Y-m-d', (int)$a['approved_at']) : ''; ?></td>
         <td><a href="certificate.php?id=<?php echo (int)$a['id']; ?>">View certificate</a></td>
@@ -225,6 +284,103 @@ if ($isAdmin) {
       <tr>
         <td><?php echo fpwas_esc($r['applicant_call']); ?></td>
         <td><?php echo fpwas_esc($r['applicant_name']); ?></td>
+        <td><?php echo fpwas_esc($r['rejected_by']); ?></td>
+        <td><?php echo $r['rejected_at'] ? date('Y-m-d', (int)$r['rejected_at']) : ''; ?></td>
+        <td><?php echo fpwas_esc($r['reject_reason']); ?></td>
+      </tr>
+      <?php endforeach; ?>
+    </table>
+  <?php endif; ?>
+
+  <h2>DX Award</h2>
+  <p class="fine">DX means a station outside the US and Canada. A country counts when the applicant has a logged DX QSO there with an FP number. Levels (approved by the club leaders on 2026-12-04, config.php): Piglet (10), Hog (25), Boar (50), Flying Pig (100) countries.</p>
+
+  <h3>Pending DX applications (<?php echo count($dxPending); ?>)</h3>
+  <?php if (empty($dxPending)): ?>
+    <p>No DX applications waiting.</p>
+  <?php else: ?>
+    <?php foreach ($dxPending as $app): ?>
+    <?php $snap = json_decode($app['snapshot'], true); if (!is_array($snap)) { $snap = array(); } ?>
+    <div class="app">
+      <h4><?php echo fpwas_esc($app['applicant_call']); ?> &mdash; <?php echo fpwas_esc($app['applicant_name']); ?>, FP# <?php echo fpwas_esc(fpwas_fmt_fp($app['applicant_fpn'])); ?> &mdash; <?php echo fpwas_esc($app['level_name']); ?> (<?php echo (int)$app['level']; ?> countries) &mdash; applied <?php echo date('Y-m-d H:i', (int)$app['applied_at']); ?> UTC</h4>
+      <table class="log">
+        <tr><th>Country</th><th>Call</th><th>Date</th><th>UTC</th><th>Mode</th><th>Conf</th></tr>
+        <?php foreach ($snap as $key => $s): ?>
+        <tr class="counts">
+          <td><?php echo fpwas_esc($s['country']); ?></td>
+          <td><?php echo fpwas_esc($s['call']); ?></td>
+          <td><?php echo fpwas_esc($s['date']); ?></td>
+          <td><?php echo fpwas_esc($s['utc']); ?></td>
+          <td><?php echo fpwas_esc($s['mode']); ?></td>
+          <td><?php echo ((int)$s['conf'] ? 'Yes' : 'No'); ?></td>
+        </tr>
+        <?php endforeach; ?>
+      </table>
+      <p>Countries in snapshot: <?php echo count($snap); ?> / <?php echo (int)$app['level']; ?>. Check the applicant's live DX log too if anything looks off &mdash; the snapshot is what was submitted.</p>
+      <?php
+        $jstmt = $pdo->prepare(
+            "SELECT callsign, qso_date, utc, country FROM dx_qsos
+             WHERE owner_call = :c AND owner_fpn = :f AND (fp IS NULL OR TRIM(fp) = '')
+             ORDER BY qso_date ASC, utc ASC LIMIT 50"
+        );
+        $jstmt->execute(array(':c' => $app['applicant_call'], ':f' => (int)$app['applicant_fpn']));
+        $javDx = $jstmt->fetchAll();
+      ?>
+      <?php if (!empty($javDx)): ?>
+        <p><strong>Javelina DX QSOs logged</strong> (no FP number &mdash; logged, but they do not count toward the award):</p>
+        <ul class="fine">
+          <?php foreach ($javDx as $jq): ?>
+          <li><?php echo fpwas_esc($jq['callsign']); ?>, <?php echo fpwas_esc($jq['qso_date']); ?> <?php echo fpwas_esc($jq['utc']); ?>, <?php echo fpwas_esc($jq['country']); ?></li>
+          <?php endforeach; ?>
+        </ul>
+      <?php endif; ?>
+      <form method="post" action="admin.php" class="inline-form" onsubmit="return confirm('Approve this DX application and issue the next DX certificate number?');">
+        <input type="hidden" name="action" value="dx_approve">
+        <input type="hidden" name="id" value="<?php echo (int)$app['id']; ?>">
+        <button type="submit" class="btn">Approve &amp; issue DX certificate</button>
+      </form>
+      <form method="post" action="admin.php" class="inline-form">
+        <input type="hidden" name="action" value="dx_reject">
+        <input type="hidden" name="id" value="<?php echo (int)$app['id']; ?>">
+        <input name="reason" size="40" placeholder="Reason shown to the applicant" required>
+        <button type="submit" class="btn btn-danger">Reject</button>
+      </form>
+    </div>
+    <?php endforeach; ?>
+  <?php endif; ?>
+
+  <h3>Approved DX awards (<?php echo count($dxApproved); ?>)</h3>
+  <?php if (empty($dxApproved)): ?>
+    <p>No DX certificates issued yet.</p>
+  <?php else: ?>
+    <table class="holders">
+      <tr><th>Certificate</th><th>Level</th><th>Callsign</th><th>Name</th><th>FP#</th><th>Approved by</th><th>Date issued</th><th></th></tr>
+      <?php foreach ($dxApproved as $a): ?>
+      <tr>
+        <td><?php echo fpwas_esc($a['cert_number']); ?></td>
+        <td><?php echo fpwas_esc($a['level_name']); ?> (<?php echo (int)$a['level']; ?>)</td>
+        <td><?php echo fpwas_esc($a['applicant_call']); ?></td>
+        <td><?php echo fpwas_esc($a['applicant_name']); ?></td>
+        <td><?php echo fpwas_esc(fpwas_fmt_fp($a['applicant_fpn'])); ?></td>
+        <td><?php echo fpwas_esc($a['approved_by']); ?></td>
+        <td><?php echo $a['approved_at'] ? date('Y-m-d', (int)$a['approved_at']) : ''; ?></td>
+        <td><a href="certificate.php?id=<?php echo (int)$a['id']; ?>&amp;type=dx">View certificate</a></td>
+      </tr>
+      <?php endforeach; ?>
+    </table>
+  <?php endif; ?>
+
+  <h3>Recently rejected DX</h3>
+  <?php if (empty($dxRejected)): ?>
+    <p>None.</p>
+  <?php else: ?>
+    <table class="holders">
+      <tr><th>Callsign</th><th>Name</th><th>Level</th><th>Rejected by</th><th>Date</th><th>Reason</th></tr>
+      <?php foreach ($dxRejected as $r): ?>
+      <tr>
+        <td><?php echo fpwas_esc($r['applicant_call']); ?></td>
+        <td><?php echo fpwas_esc($r['applicant_name']); ?></td>
+        <td><?php echo fpwas_esc($r['level_name']); ?> (<?php echo (int)$r['level']; ?>)</td>
         <td><?php echo fpwas_esc($r['rejected_by']); ?></td>
         <td><?php echo $r['rejected_at'] ? date('Y-m-d', (int)$r['rejected_at']) : ''; ?></td>
         <td><?php echo fpwas_esc($r['reject_reason']); ?></td>

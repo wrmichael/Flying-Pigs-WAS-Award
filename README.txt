@@ -1,5 +1,5 @@
 FLYING PIGS WORKED ALL STATES (WAS) AWARD - PHP + SQLite
-Version 2
+Version 3
 Club station W8PIG - Flying Pigs International QRP Club
 ========================================================
 
@@ -16,32 +16,39 @@ password itself is never shown on screen and never kept in
 the database. They log QSOs (call, date, UTC, RSTs, KHz,
 mode, name, SPC, FP#, comment) by hand or by importing an
 ADIF file, and tick a Conf box once a QSO is confirmed. The
-logbook is the first thing on the page; the progress summary
-and US map live in a "Map & Summary" tab below it, and ADIF
-import/export in an "ADIF Import / Export" tab next to it.
-A summary and a US map show the 50 states worked, confirmed
-and still needed. When all 50 are worked, the member applies;
-the admins are notified by email, review the 50-state
-snapshot on the admin page, and approve (issuing certificate
-WAS-001, WAS-002, ...) or reject with a reason. Approved
-members collect a printable certificate from the site, and
-can download a standalone copy.
+logbook is the first thing on the page; below it are three
+tabs: "Map & Summary" (progress summary, US map, state grid
+and the Apply button), "DX Award" (a separate DX log and
+award - see below), and "ADIF Import / Export" (import and
+export). A summary and a US map show the 50 states worked,
+confirmed and still needed. When all 50 are worked, the
+member applies; the admins are notified by email, review
+the 50-state snapshot on the admin page, and approve
+(issuing certificate WAS-001, WAS-002, ...) or reject with
+a reason. Approved members collect a printable certificate
+from the site, and can download a standalone copy.
 
 LAYOUT AND THEMES
 -----------------
 - The member logbook page is laid out log-first: the banner,
   then the Add QSO form and the log table (with Edit, Delete
-  and Conf on each row). Below the log are two tabs:
+  and Conf on each row). Below the log are three tabs:
   "Map & Summary" (progress summary, US map, state grid and
-  the Apply button) and "ADIF Import / Export" (import and
+  the Apply button), "DX Award" (a separate DX log and award
+  tracking, with its own Add/Edit/Delete/Conf and ADIF
+  import/export), and "ADIF Import / Export" (import and
   export). The Map & Summary tab is open by default.
   After an ADIF import the import summary is shown in a box
   above the logbook, so it is visible without opening a tab.
-- Three display themes, picked in the ADIF Import / Export
-  tab: Light (the default club look), Dark, and Vice Sty
-  (the neon Vice City look from the club's CW trainer game).
-  The choice is saved in the browser and applies to the
-  logbook, the login page and the admin page. The map state
+- Nine display themes, picked from a dropdown in the ADIF
+  Import / Export tab: Light (the default club look), Dark,
+  Vice Sty (the neon Vice City look from the club's CW
+  trainer game), Titanic (1912 wireless room), Marconi
+  (1901 transatlantic spark), Tesla (electric coil), Spark
+  Gap (early radio), PigPen (barn and farm), and Brass
+  Pounder (CW/telegraph). The choice is saved in the
+  browser and applies to the logbook, the login page, the
+  admin page and the certificate page. The map state
   colours change with the theme so the map stays readable.
 
 LOGO
@@ -70,6 +77,95 @@ COUNTING RULES (club rules, as built in)
   the admin) but does NOT change the count - the admin is the
   final check.
 - SPC must be a 2-letter US state code (or DC).
+
+FP NUMBERS ARE ALWAYS NEGATIVE (v3)
+------------------------------------
+- The club writes FP numbers with a minus sign (FP#-6,
+  FP#-616, FP -57), so this system STORES them negative
+  and SHOWS them negative everywhere: the member line, the
+  log tables, the Add/Edit forms, the admin page, the
+  certificates, and ADIF export COMMENT ("FP#-4286").
+- Input accepts a positive or a negative number, with or
+  without an "FP#" prefix and spaces: "4286", "-4286",
+  "FP#-4286" and "FP# -4286" all mean FP#-4286. ADIF
+  import accepts "FP#1234", "FP 1234", "FP#-1234" and
+  "FP# -1234" in COMMENT the same way.
+- The roster itself (members table, members.csv, and the
+  main database) holds the POSITIVE integer; the system
+  compares by absolute value when it checks a stored FP
+  number against the roster. Installs upgrading from v2
+  (which stored the positive integer) are migrated
+  automatically: the first page load after the upgrade
+  normalises stored FP numbers to negative.
+
+DX AWARD (v3)
+--------------
+- A second award, with its own log and its own awards, in
+  the "DX Award" tab. A DX QSO is a contact with a station
+  OUTSIDE the US and Canada (the club's PigWalk rule:
+  "Canada:US Contacts not considered DX"). Each DX QSO
+  records a Country (free text, e.g. England, Japan,
+  Germany) plus the usual call/date/UTC/RSTs/KHz/mode/
+  name/FP#/comment/Conf. The WAS and DX logs never mix.
+- Counting: a DX QSO counts only when the other station
+  has an FP number (same as WAS - both sides QRP and FP
+  member to count). A Javelina (no FP#) is logged in the
+  DX log but does not count, and a country with only a
+  Javelina QSO does not count. The award counts DISTINCT
+  countries worked, normalised case-insensitively.
+- Levels, APPROVED by the club leaders (N8IE, KB9BVN,
+  W0EB) on 2026-12-04, and set as config constants in
+  config.php (FPWAS_DX_LEVELS) so they can be changed in
+  one place: 10 countries "Piglet", 25 "Hog", 50 "Boar",
+  100 "Flying Pig".
+- A member applies for the next level once they have
+  worked that many countries; each level earns its own
+  certificate (DX-001, DX-002, ...). Applying stores a
+  snapshot of the countries, the admins are emailed, and
+  admin.php reviews it the same way as WAS: approve
+  assigns the next sequential DX certificate number and
+  records the approving admin and date; reject needs a
+  reason the applicant sees. The DX certificate opens
+  from certificate.php?type=dx, holder and admins only.
+  A DX holders list is shown in the DX tab.
+- DX ADIF import/export reuses the same ADIF code: import
+  maps COUNTRY (or DXCC) to the Country field and FP# from
+  COMMENT; export writes COUNTRY and FP# into COMMENT as
+  "FP#-1234". DX import/export touch only the DX log.
+
+ROSTER SOURCE (v3)
+------------------
+- The roster is the club's member list, and it can come
+  from either of two sources. The system checks the roster
+  when a member requests a password (callsign + FP number
+  must match) and refuses Silent Key callsigns.
+- 1. Main database (recommended): the club's live member
+  database (fpqrp.sqlite3, in the /members folder on the
+  server). install.php prompts for its full path and saves
+  it to config.local.php - a server-side file that is NEVER
+  in the GitHub repository. The award system then reads
+  the roster from that file READ-ONLY: it opens it with
+  SQLite read-only mode and only ever selects the five
+  membership columns (fpn, callsign, firstname, state,
+  super). It NEVER reads the password, email, phone or
+  address columns, and NEVER writes to the file. In the
+  main database a Silent Key is marked in the callsign
+  itself ("N9KH (SK)", "K1TXU(SK)", "AK9N(sk)"), and
+  super=1 marks a site admin. When the main database is
+  configured it is the roster of record: a pair not in
+  it is not a member.
+- 2. members.csv (fallback): a roster file in the award
+  folder, columns fpn,callsign,firstname,state,is_sk,
+  is_admin. install.php seeds the local members table
+  from it. That file is NOT in the GitHub repository
+  (member privacy) - no sample is included. The installer
+  provides their own roster file, or sets the main-
+  database path instead. When no main-database path is
+  set, or the file is not readable, the system falls back
+  to the local members table.
+- The roster lookup is one function (fpwas_roster_lookup
+  in db.php) used everywhere the roster is checked, so
+  both sources behave the same way.
 
 ACCOUNTS AND PASSWORDS (v2, self-contained)
 -------------------------------------------
@@ -145,11 +241,13 @@ ADIF IMPORT
   modes become Digital; anything else also becomes Digital
   and is noted in the comment, so nothing is silently lost.
 - FP# is not a standard ADIF field. It is looked for in the
-  COMMENT as "FP#1234" or "FP 1234" (or an APP_FP_NUMBER
-  field when present). Otherwise the record is imported as
-  a Javelina (no FP number - logged, does not count), and
-  the import summary lists it with an Edit link so the
-  member can add the FP# after.
+  COMMENT as "FP#1234", "FP 1234", "FP#-1234" or "FP# -1234"
+  (or an APP_FP_NUMBER field when present). Otherwise the
+  record is imported as a Javelina (no FP number - logged,
+  does not count), and the import summary lists it with an
+  Edit link so the member can add the FP# after. The FP
+  number is stored negative (see "FP NUMBERS ARE ALWAYS
+  NEGATIVE" above).
 - A missing RST defaults to 599 and is noted in the comment.
 - Each record is validated exactly like a manual entry: a
   bad callsign, date, UTC, RST, frequency, mode or SPC is
@@ -174,12 +272,17 @@ ADIF EXPORT
   box is ticked, N if not). A standard ADIF header
   (ADIF_VER 3.1.0, PROGRAMID "Flying Pigs WAS") is
   included.
-- The FP number is written into COMMENT as "FP#1234",
+- The FP number is written into COMMENT as "FP#-1234",
   appended to any comment text already on the QSO, so the
   file round-trips: importing it again finds the FP# in
   COMMENT. A Javelina QSO (no FP number) has no FP# in its
   COMMENT. Export only ever touches the logged-in member's
   own log.
+- DX ADIF import/export: the DX tab has its own import and
+  export. Import maps COUNTRY (or DXCC) to the Country
+  field and FP# from COMMENT the same way; export writes
+  COUNTRY and FP# into COMMENT as "FP#-1234". DX
+  import/export touch only the DX log.
 
 WHAT YOU NEED
 -------------
@@ -200,8 +303,10 @@ FILES
   mail.php       mail helper (mail() or mail log) + random passwords
   adif.php       ADIF parser and field mapping
   usmap.php      US state outlines (public domain) + map renderer
-  install.php    one-time installer - DELETE after running
-  members.csv    the club roster used to seed logins
+  install.php    one-time installer (form: roster source + seed) - DELETE after running
+  config.local.php server-side roster path (main DB), written by install.php - NOT in the repo
+  members.csv    the club roster used to seed logins (NOT in the repo - member privacy;
+                 the installer provides their own file, or sets the main-DB path instead)
   assets/        was.css, was.js, flying-pig-farm.svg (banner logo)
   data/          fallback protected folder (see below)
 
@@ -239,16 +344,44 @@ INSTALL
    If mail() does not work on the host, set FPWAS_MAIL_LOG
    to a file path while testing.
 
-5. Visit https://fpqrp.org/was/install.php once. It creates
-   the database and seeds the members table from members.csv
-   (4,481 roster rows). No QSOs are seeded - every log
-   starts empty, and no accounts exist yet.
+5. Visit https://fpqrp.org/was/install.php once. It shows a
+   form: enter the full path to the club's main member
+   database (fpqrp.sqlite3, in the /members folder) if you
+   want the live roster read from it, or leave it blank to
+   use the members.csv fallback. Then it creates the
+   database and, when members.csv is present, seeds the
+   members table from it (4,481 roster rows in the club's
+   file). No QSOs are seeded - every log starts empty, and
+   no accounts exist yet. If members.csv is missing AND no
+   main-database path is given, the install stops with a
+   clear message instead of creating an empty roster.
+   The main-database path is saved to config.local.php on
+   the server only - it is never in the repository.
 
 6. DELETE install.php (or rename it to install.php.done).
    Anyone who can reach it can re-seed the roster.
 
 7. Visit https://fpqrp.org/was/ and request a password
    with your callsign, FP number and email. Oink.
+
+UPGRADING FROM V2
+-----------------
+- Replace the v2 files with the v3 files (keep your
+  was.sqlite database - do not delete it). The DX tables
+  (dx_qsos, dx_applications) are created automatically the
+  first time any page loads; QSOs, applications and accounts
+  are left alone.
+- FP numbers stored by v2 (positive integers) are
+  normalised to negative automatically on the first page
+  load after the upgrade; the roster (members table) stays
+  positive. Nothing else needs to be done.
+- V1 logins (callsign + FP number, no password) no longer
+  work. Every member, including admins, must request a
+  password once, as in step 7 above.
+- To switch the roster to the live main database after
+  upgrading, run install.php again (before deleting it)
+  and enter the main-database path; or set
+  FPWAS_ROSTER_DB_PATH in config.local.php by hand.
 
 UPGRADING FROM V1
 -----------------

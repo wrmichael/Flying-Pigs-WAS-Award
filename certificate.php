@@ -5,17 +5,24 @@
 // password) and admins may view a given certificate.
 // Everyone else gets a plain "not found" - the certificate's
 // existence is not confirmed to strangers.
-// ?id=N            view the certificate (printable page)
+// ?id=N            view the WAS certificate (printable page)
 // ?id=N&download=1 download a standalone HTML copy
+// ?id=N&type=dx    the DX Award certificate instead (same
+//                  holder/admin rule, DX-001, DX-002, ...)
 // ============================================================
 session_start();
 require_once __DIR__ . '/auth.php';
 
 $pdo = fpwas_db();
 $id = (int)(isset($_GET['id']) ? $_GET['id'] : 0);
+$type = (isset($_GET['type']) && $_GET['type'] === 'dx') ? 'dx' : 'was';
 $download = !empty($_GET['download']);
 
-$stmt = $pdo->prepare("SELECT * FROM applications WHERE id = :id");
+if ($type === 'dx') {
+    $stmt = $pdo->prepare("SELECT * FROM dx_applications WHERE id = :id");
+} else {
+    $stmt = $pdo->prepare("SELECT * FROM applications WHERE id = :id");
+}
 $stmt->execute(array(':id' => $id));
 $app = $stmt->fetch();
 
@@ -54,9 +61,33 @@ function fpwas_cert_body($app, $name, $issued) {
     $h .= '<h1 class="cert-title">Worked All States Award</h1>';
     $h .= '<p class="cert-text">This is to certify that</p>';
     $h .= '<p class="cert-name">' . fpwas_esc($name) . '</p>';
-    $h .= '<p class="cert-call">' . fpwas_esc($app['applicant_call']) . ' &mdash; FP# ' . (int)$app['applicant_fpn'] . '</p>';
+    $h .= '<p class="cert-call">' . fpwas_esc($app['applicant_call']) . ' &mdash; FP# ' . fpwas_esc(fpwas_fmt_fp($app['applicant_fpn'])) . '</p>';
     $h .= '<p class="cert-text">has worked all fifty United States on QRP power<br>'
         . 'as a member of the Flying Pigs International QRP Club.</p>';
+    $h .= '<p class="cert-no">Certificate No. ' . fpwas_esc($app['cert_number']) . '</p>';
+    $h .= '<p class="cert-date">Issued ' . fpwas_esc($issued) . '</p>';
+    $h .= '<div class="cert-sig"><span>Approved by ' . fpwas_esc($app['approved_by']) . '</span><span>73 and oink!</span></div>';
+    $h .= '</div></div>';
+    return $h;
+}
+
+// DX Award certificate body. $app is a dx_applications row:
+// level_name (e.g. "Piglet") and level (e.g. 10 countries).
+function fpwas_dx_cert_body($app, $name, $issued) {
+    $h = '';
+    $h .= '<div class="cert">';
+    $h .= '<div class="cert-inner">';
+    $h .= '<div class="cert-pig" aria-hidden="true">&#128022;</div>';
+    $h .= '<p class="cert-club">Flying Pigs International QRP Club</p>';
+    $h .= '<p class="cert-station">Club station W8PIG</p>';
+    $h .= '<h1 class="cert-title">DX Award</h1>';
+    $h .= '<p class="cert-level">' . fpwas_esc($app['level_name']) . ' &mdash; ' . (int)$app['level'] . ' countries</p>';
+    $h .= '<p class="cert-text">This is to certify that</p>';
+    $h .= '<p class="cert-name">' . fpwas_esc($name) . '</p>';
+    $h .= '<p class="cert-call">' . fpwas_esc($app['applicant_call']) . ' &mdash; FP# ' . fpwas_esc(fpwas_fmt_fp($app['applicant_fpn'])) . '</p>';
+    $h .= '<p class="cert-text">has worked ' . (int)$app['level'] . ' countries outside the United States<br>'
+        . 'and Canada on QRP power as a member of the Flying Pigs<br>'
+        . 'International QRP Club.</p>';
     $h .= '<p class="cert-no">Certificate No. ' . fpwas_esc($app['cert_number']) . '</p>';
     $h .= '<p class="cert-date">Issued ' . fpwas_esc($issued) . '</p>';
     $h .= '<div class="cert-sig"><span>Approved by ' . fpwas_esc($app['approved_by']) . '</span><span>73 and oink!</span></div>';
@@ -72,6 +103,7 @@ body { background: #f4efe4; font-family: Georgia, "Times New Roman", serif; marg
 .cert-club { font-size: 22px; font-weight: bold; letter-spacing: .06em; color: #7a5a00; margin: 10px 0 0; text-transform: uppercase; }
 .cert-station { color: #7a7264; margin: 4px 0 18px; letter-spacing: .12em; }
 .cert-title { font-size: 34px; color: #b57f16; margin: 0 0 18px; letter-spacing: .04em; }
+.cert-level { font-size: 20px; font-weight: bold; color: #7a5a00; margin: 0 0 14px; }
 .cert-text { font-size: 16px; color: #2b2620; margin: 8px 0; }
 .cert-name { font-size: 30px; font-weight: bold; margin: 10px 0 2px; }
 .cert-call { font-size: 20px; margin: 2px 0 14px; }
@@ -82,13 +114,16 @@ body { background: #f4efe4; font-family: Georgia, "Times New Roman", serif; marg
 ';
 
 if ($download) {
-    $file = 'flying-pigs-was-' . preg_replace('/[^A-Z0-9-]/', '', $app['cert_number']) . '.html';
+    $prefix = ($type === 'dx') ? 'flying-pigs-dx-' : 'flying-pigs-was-';
+    $file = $prefix . preg_replace('/[^A-Z0-9-]/', '', $app['cert_number']) . '.html';
+    $title = ($type === 'dx') ? 'DX Award - ' : 'Worked All States Award - ';
+    $bodyHtml = ($type === 'dx') ? fpwas_dx_cert_body($app, $name, $issued) : fpwas_cert_body($app, $name, $issued);
     header('Content-Type: text/html; charset=utf-8');
     header('Content-Disposition: attachment; filename="' . $file . '"');
     echo "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
-        . "<title>Worked All States Award - " . fpwas_esc($app['cert_number']) . "</title>\n"
+        . "<title>" . fpwas_esc($title) . fpwas_esc($app['cert_number']) . "</title>\n"
         . "<style>" . $certCss . "</style>\n</head>\n<body>\n"
-        . fpwas_cert_body($app, $name, $issued)
+        . $bodyHtml
         . "\n</body>\n</html>";
     exit;
 }
@@ -98,17 +133,17 @@ if ($download) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Worked All States Award - <?php echo fpwas_esc($app['cert_number']); ?></title>
+<title><?php echo ($type === 'dx') ? 'DX Award' : 'Worked All States Award'; ?> - <?php echo fpwas_esc($app['cert_number']); ?></title>
 <link rel="stylesheet" href="assets/was.css">
 <style><?php echo $certCss; ?></style>
 </head>
 <body>
 <div class="no-print" style="max-width:760px;margin:0 auto 12px;text-align:center;">
   <button class="btn" onclick="window.print()">Print certificate</button>
-  <a class="btn" href="certificate.php?id=<?php echo (int)$app['id']; ?>&amp;download=1">Download a copy</a>
+  <a class="btn" href="certificate.php?id=<?php echo (int)$app['id']; ?><?php echo ($type === 'dx') ? '&amp;type=dx' : ''; ?>&amp;download=1">Download a copy</a>
   <a class="btn" href="index.php">Back to the logbook</a>
 </div>
-<?php echo fpwas_cert_body($app, $name, $issued); ?>
+<?php echo ($type === 'dx') ? fpwas_dx_cert_body($app, $name, $issued) : fpwas_cert_body($app, $name, $issued); ?>
 <script src="assets/was.js"></script>
 </body>
 </html>

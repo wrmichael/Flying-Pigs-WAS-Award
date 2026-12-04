@@ -1,6 +1,7 @@
-/* Flying Pigs WAS Award - themes: Light (default), Dark, Vice Sty.
+/* Flying Pigs WAS Award - themes: Light (default), Dark, Vice Sty,
+   Titanic, Marconi, Tesla, Spark Gap, PigPen, Brass Pounder.
    Themes are CSS-variable sets; the active one is a class on <body>
-   (theme-light / theme-dark / theme-vice), set by assets/was.js and
+   (theme-light / theme-dark / ...), set by assets/was.js and
    remembered in localStorage. */
 :root {
   --bg: #f4efe4; --panel: #fffdf6; --ink: #2b2620; --muted: #7a7264;
@@ -15,7 +16,7 @@
   --javelina-bg: #f3e3c8; --javelina-border: #b98a3e; --javelina-ink: #7a5a00;
   --map-bg: #fbf8ef; --map-stroke: #ffffff;
   --map-missing: #d8cba8; --map-worked: #d9a441;
-  --map-confirmed: #2e7d32; --map-javelina: #e0b184;
+  --map-confirmed: #2e7d32; --map-javelina: #c08a90;
   --tab-inactive-bg: #efe8d3;
 }
 
@@ -55,6 +56,120 @@ body.theme-vice {
   --tab-inactive-bg: #120e26;
 }
 
+/* Titanic theme: the 1912 wireless room, CQD and SOS.
+   Deep ocean navy, ice blue, brass, white. */
+body.theme-titanic {
+  --bg: #0a1a2e; --panel: #12283f; --ink: #e8f1f8; --muted: #8fb3cc;
+  --accent: #c9a227; --accent-ink: #0a1a2e; --line: #2a4a66;
+  --link: #7fc4e8;
+  --row-count: #1d3a52; --row-nocount: #142c42; --err: #ff9a8a;
+  --err-bg: #3d1a16; --err-border: #7a3a32;
+  --notice-bg: #123324; --notice-border: #2a6b4a;
+  --th-bg: #1a3650; --input-row-bg: #142c42;
+  --input-bg: #0a1a2e; --input-ink: #e8f1f8; --input-border: #4a6a8a;
+  --worked: #4fc3a1; --worked-bg: #123324; --missing-bg: #142c42;
+  --javelina-bg: #3a2c14; --javelina-border: #c9a227; --javelina-ink: #e8c25a;
+  --map-bg: #0e2236; --map-stroke: #4a6a8a;
+  --map-missing: #2a4a66; --map-worked: #c9a227;
+  --map-confirmed: #4fc3a1; --map-javelina: #d06050;
+  --tab-inactive-bg: #0e2236;
+}
+
+/* Marconi theme: the 1901 transatlantic spark from Poldhu.
+   Sepia, brass, dark wood, parchment. */
+body.theme-marconi {
+  --bg: #e8dcc0; --panel: #f5edd8; --ink: #3a2a18; --muted: #7a6a4a;
+  --accent: #8a6d1a; --accent-ink: #fff8e6; --line: #c9b98a;
+  --link: #6a4a00;
+  --row-count: #f2d8c8; --row-nocount: #efe6cc; --err: #a02818;
+  --err-bg: #f8e0d8; --err-border: #d8a090;
+  --notice-bg: #e4ecd4; --notice-border: #9ab87a;
+  --th-bg: #e0d0a8; --input-row-bg: #fff8e6;
+  --input-bg: #fff8e6; --input-ink: #3a2a18; --input-border: #a8905a;
+  --worked: #4a7a2a; --worked-bg: #dfe8c8; --missing-bg: #e8dcc0;
+  --javelina-bg: #ecd9a8; --javelina-border: #a08030; --javelina-ink: #6a4a00;
+  --map-bg: #f0e6cc; --map-stroke: #fff8e6;
+  --map-missing: #c9b98a; --map-worked: #b98a2a;
+  --map-confirmed: #4a7a2a; --map-javelina: #a05a40;
+  --tab-inactive-bg: #e0d0a8;
+}
+
+/* Tesla theme: electric coil, AC, lightning.
+   Deep violet and indigo, electric cyan, lightning white. */
+body.theme-tesla {
+  --bg: #12081f; --panel: #1e0f33; --ink: #eaf6ff; --muted: #a89ed9;
+  --accent: #00d4ff; --accent-ink: #12081f; --line: #4a2a7a;
+  --link: #7ae8ff;
+  --row-count: #2a1545; --row-nocount: #1a0d2a; --err: #ff7a9e;
+  --err-bg: #3d1226; --err-border: #8a2a52;
+  --notice-bg: #0f2a33; --notice-border: #1a6a7a;
+  --th-bg: #2a1a55; --input-row-bg: #1a0d2a;
+  --input-bg: #12081f; --input-ink: #eaf6ff; --input-border: #7b2ff7;
+  --worked: #3ddc84; --worked-bg: #0f2a33; --missing-bg: #1a0d2a;
+  --javelina-bg: #3a2a10; --javelina-border: #ff9f1c; --javelina-ink: #ff9f1c;
+  --map-bg: #180b2a; --map-stroke: #6b4fae;
+  --map-missing: #3a2a66; --map-worked: #00d4ff;
+  --map-confirmed: #3ddc84; --map-javelina: #ff5da2;
+  --tab-inactive-bg: #180b2a;
+}
+
+/* Spark Gap theme: early radio, the spark transmitter.
+   Dark charcoal, amber glow, brass. */
+body.theme-spark {
+  --bg: #17140f; --panel: #221d15; --ink: #f0e6cc; --muted: #a89878;
+  --accent: #ffb000; --accent-ink: #17140f; --line: #4a3f28;
+  --link: #ffcf5a;
+  --row-count: #33291a; --row-nocount: #241e12; --err: #ff8a7a;
+  --err-bg: #3d1f1a; --err-border: #7a3a32;
+  --notice-bg: #1f2a1a; --notice-border: #4a6b35;
+  --th-bg: #2e2618; --input-row-bg: #241e12;
+  --input-bg: #17140f; --input-ink: #f0e6cc; --input-border: #8a6a2a;
+  --worked: #8ac74f; --worked-bg: #1f2a1a; --missing-bg: #241e12;
+  --javelina-bg: #3a2c10; --javelina-border: #c9a227; --javelina-ink: #ffcf5a;
+  --map-bg: #1c1810; --map-stroke: #6b5f45;
+  --map-missing: #3d3320; --map-worked: #ffb000;
+  --map-confirmed: #8ac74f; --map-javelina: #e08a4b;
+  --tab-inactive-bg: #1c1810;
+}
+
+/* PigPen theme: the club's member groups, the farm.
+   Barn red, hay gold, farm green, pig pink. */
+body.theme-pigpen {
+  --bg: #f8ecec; --panel: #fff8f0; --ink: #3a2320; --muted: #8a6a5a;
+  --accent: #b03a2e; --accent-ink: #ffffff; --line: #e0c8b8;
+  --link: #8a2a1e;
+  --row-count: #ffe0d8; --row-nocount: #f8ecd8; --err: #a02818;
+  --err-bg: #fdecea; --err-border: #e8a49e;
+  --notice-bg: #e4ecd4; --notice-border: #9ab87a;
+  --th-bg: #f0d8c8; --input-row-bg: #ffffff;
+  --input-bg: #ffffff; --input-ink: #3a2320; --input-border: #c9a890;
+  --worked: #4a7a2a; --worked-bg: #dfe8c8; --missing-bg: #f0e6d8;
+  --javelina-bg: #f8e0e0; --javelina-border: #d88a8a; --javelina-ink: #8a2a1e;
+  --map-bg: #fdf6ee; --map-stroke: #ffffff;
+  --map-missing: #d8c4a8; --map-worked: #d9a441;
+  --map-confirmed: #4a7a2a; --map-javelina: #e89a9a;
+  --tab-inactive-bg: #f0e0d0;
+}
+
+/* Brass Pounder theme: the CW and telegraph operators.
+   Dark wood, brass, cream, ink. */
+body.theme-brass {
+  --bg: #241a10; --panel: #32241a; --ink: #f0e6cc; --muted: #b09a78;
+  --accent: #d9a441; --accent-ink: #241a10; --line: #5a4630;
+  --link: #e8c25a;
+  --row-count: #3a2a18; --row-nocount: #2a2012; --err: #ff8a7a;
+  --err-bg: #3d1f1a; --err-border: #7a3a32;
+  --notice-bg: #24301d; --notice-border: #4a6b35;
+  --th-bg: #3e2f1c; --input-row-bg: #2a2012;
+  --input-bg: #241a10; --input-ink: #f0e6cc; --input-border: #8a6a2a;
+  --worked: #8ac74f; --worked-bg: #24301d; --missing-bg: #2a2012;
+  --javelina-bg: #3a2c10; --javelina-border: #c9a227; --javelina-ink: #e8c25a;
+  --map-bg: #2a2012; --map-stroke: #6b5f45;
+  --map-missing: #4a3d24; --map-worked: #d9a441;
+  --map-confirmed: #8ac74f; --map-javelina: #c98a4b;
+  --tab-inactive-bg: #2a2012;
+}
+
 * { box-sizing: border-box; }
 body {
   margin: 0 auto; max-width: 1100px; padding: 16px;
@@ -74,6 +189,9 @@ body {
 .banner .tagline { margin: 0; color: var(--muted); }
 .banner .credit { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
 body.theme-vice .banner h1 { text-shadow: 0 0 12px rgba(255, 46, 136, .55); }
+body.theme-titanic .banner h1 { text-shadow: 0 0 10px rgba(127, 196, 232, .45); }
+body.theme-tesla .banner h1 { text-shadow: 0 0 12px rgba(0, 212, 255, .6); }
+body.theme-spark .banner h1 { text-shadow: 0 0 12px rgba(255, 176, 0, .5); }
 .panel {
   background: var(--panel); border: 1px solid var(--line);
   border-radius: 10px; padding: 16px 18px; margin-bottom: 14px;
