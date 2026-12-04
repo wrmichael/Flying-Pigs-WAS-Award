@@ -15,14 +15,42 @@ them a random password. Only a password hash is stored - the
 password itself is never shown on screen and never kept in
 the database. They log QSOs (call, date, UTC, RSTs, KHz,
 mode, name, SPC, FP#, comment) by hand or by importing an
-ADIF file, and tick a Conf box once a QSO is confirmed. A
-summary and a US map show the 50 states worked, confirmed
+ADIF file, and tick a Conf box once a QSO is confirmed. The
+logbook is the first thing on the page; the progress summary
+and US map live in a "Map & Summary" tab below it, and ADIF
+import/export in an "ADIF Import / Export" tab next to it.
+A summary and a US map show the 50 states worked, confirmed
 and still needed. When all 50 are worked, the member applies;
 the admins are notified by email, review the 50-state
 snapshot on the admin page, and approve (issuing certificate
 WAS-001, WAS-002, ...) or reject with a reason. Approved
 members collect a printable certificate from the site, and
 can download a standalone copy.
+
+LAYOUT AND THEMES
+-----------------
+- The member logbook page is laid out log-first: the banner,
+  then the Add QSO form and the log table (with Edit, Delete
+  and Conf on each row). Below the log are two tabs:
+  "Map & Summary" (progress summary, US map, state grid and
+  the Apply button) and "ADIF Import / Export" (import and
+  export). The Map & Summary tab is open by default.
+  After an ADIF import the import summary is shown in a box
+  above the logbook, so it is visible without opening a tab.
+- Three display themes, picked in the ADIF Import / Export
+  tab: Light (the default club look), Dark, and Vice Sty
+  (the neon Vice City look from the club's CW trainer game).
+  The choice is saved in the browser and applies to the
+  logbook, the login page and the admin page. The map state
+  colours change with the theme so the map stays readable.
+
+LOGO
+----
+- The banner shows the club's winged flying-pig artwork -
+  the same picture used in the Flying Pigs CW Trainer game
+  (assets/flying-pig-farm.svg). It is a flying pig, not just
+  a pig: all pigs need wings. Artwork by Tess - K3TEA,
+  FP-5173, credited under the banner.
 
 COUNTING RULES (club rules, as built in)
 ----------------------------------------
@@ -174,7 +202,7 @@ FILES
   usmap.php      US state outlines (public domain) + map renderer
   install.php    one-time installer - DELETE after running
   members.csv    the club roster used to seed logins
-  assets/        was.css, was.js
+  assets/        was.css, was.js, flying-pig-farm.svg (banner logo)
   data/          fallback protected folder (see below)
 
 INSTALL

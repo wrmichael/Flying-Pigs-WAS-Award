@@ -103,10 +103,11 @@ if ($isAdmin) {
 </head>
 <body>
 <div class="banner">
-  <div class="pig" aria-hidden="true">&#128022;</div>
+  <img class="banner-logo" src="assets/flying-pig-farm.svg" alt="Winged flying pig at a radio, CQ OINK mug and logbook" width="200" height="120">
   <div>
     <h1>Flying Pigs International QRP Club</h1>
     <p class="tagline">Club station W8PIG &mdash; Worked All States Award &mdash; Admin</p>
+    <p class="credit">Artwork: Tess &mdash; K3TEA, FP-5173</p>
   </div>
 </div>
 

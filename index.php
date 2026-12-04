@@ -367,10 +367,11 @@ $holders = $pdo->query(
 </head>
 <body>
 <div class="banner">
-  <div class="pig" aria-hidden="true">&#128022;</div>
+  <img class="banner-logo" src="assets/flying-pig-farm.svg" alt="Winged flying pig at a radio, CQ OINK mug and logbook" width="200" height="120">
   <div>
     <h1>Flying Pigs International QRP Club</h1>
     <p class="tagline">Club station W8PIG &mdash; Worked All States Award &mdash; QRP only, members only</p>
+    <p class="credit">Artwork: Tess &mdash; K3TEA, FP-5173</p>
   </div>
 </div>
 
@@ -493,65 +494,6 @@ $holders = $pdo->query(
     </div>
   <?php endif; ?>
 
-  <h3>Your progress</h3>
-  <p class="summary-line">
-    <strong><?php echo $workedCount; ?></strong> states worked &nbsp;&middot;&nbsp;
-    <strong><?php echo $confirmedCount; ?></strong> of those confirmed &nbsp;&middot;&nbsp;
-    <strong><?php echo count($needed); ?></strong> still needed.
-  </p>
-  <?php if (!empty($needed)): ?>
-    <p>Still needed: <strong><?php echo fpwas_esc(implode(', ', $needed)); ?></strong></p>
-  <?php else: ?>
-    <p><strong>All 50 states worked!</strong> Apply for the award below.</p>
-  <?php endif; ?>
-  <?php if (!empty($javelinaOnly)): ?>
-    <p class="fine">Javelina only: <strong><?php echo fpwas_esc(implode(', ', $javelinaOnly)); ?></strong> &mdash; the only QSO logged there is a Javelina (no FP number), and a Javelina does not count, so those states are still needed.</p>
-  <?php endif; ?>
-  <div class="map-wrap">
-    <?php echo fpwas_us_map_svg($summary); ?>
-    <div class="map-legend">
-      <span class="legend-swatch st-confirmed"></span> Worked + confirmed
-      <span class="legend-swatch st-worked"></span> Worked, not confirmed
-      <span class="legend-swatch st-javelina"></span> Javelina only &mdash; logged, does not count
-      <span class="legend-swatch st-missing"></span> Not worked yet
-      <span class="fine">DC counts as Maryland.</span>
-    </div>
-  </div>
-
-  <h3>Progress: <?php echo count($worked); ?> / 50 states</h3>
-  <div class="state-grid">
-    <?php foreach ($states as $code => $name): ?>
-      <?php $w = isset($worked[$code]) ? $worked[$code] : null; ?>
-      <?php $jq = isset($summary[$code]['javelina_qso']) ? $summary[$code]['javelina_qso'] : null; ?>
-      <div class="state <?php echo $w ? 'worked' : ($jq ? 'javelina' : 'missing'); ?>" title="<?php echo fpwas_esc($name); ?><?php echo $w ? ' - ' . fpwas_esc($w['callsign']) . ' ' . fpwas_esc($w['qso_date']) . ' ' . fpwas_esc($w['mode']) . ((int)$w['confirmed'] ? ' (confirmed)' : ' (not confirmed)') : ($jq ? ' - Javelina only: ' . fpwas_esc($jq['callsign']) . ' ' . fpwas_esc($jq['qso_date']) . ' ' . fpwas_esc($jq['mode']) . ' - logged, does not count' : ' - not worked yet'); ?>">
-        <span class="code"><?php echo $code; ?></span>
-        <?php if ($w): ?><span class="who"><?php echo fpwas_esc($w['callsign']); ?><br><?php echo fpwas_esc($w['qso_date']); ?> <?php echo fpwas_esc($w['mode']); ?><?php echo (int)$w['confirmed'] ? ' &#10003;' : ''; ?></span><?php elseif ($jq): ?><span class="who"><?php echo fpwas_esc($jq['callsign']); ?><br><?php echo fpwas_esc($jq['qso_date']); ?> <?php echo fpwas_esc($jq['mode']); ?></span><span class="jav-note">Javelina &mdash; logged, does not count</span><?php endif; ?>
-      </div>
-    <?php endforeach; ?>
-  </div>
-  <p class="fine">A state counts when a logged QSO has that SPC and an FP number. DC counts as Maryland. A QSO with no FP number is a Javelina &mdash; logged, but it does not count toward the award, so a state with only a Javelina QSO still shows as missing. Conf (&#10003;) is shown for your records and the admin &mdash; it does not change the count.</p>
-
-  <?php if (count($worked) >= 50 && (!$myApp || $myApp['status'] === 'rejected')): ?>
-    <form method="post" action="index.php" onsubmit="return confirm('Apply for the Worked All States Award with your current 50-state log?');">
-      <input type="hidden" name="action" value="apply">
-      <button type="submit" class="btn btn-big">Apply for the Worked All States Award</button>
-    </form>
-  <?php elseif (count($worked) >= 50 && $myApp && $myApp['status'] === 'pending'): ?>
-    <p>All 50 states worked &mdash; application pending.</p>
-  <?php endif; ?>
-
-  <h3>Import ADIF</h3>
-  <p>Log elsewhere? Upload an .adi file from your logger (up to 2 MB, 5000 QSOs per import). CALL, date, time, RSTs, frequency, mode, name, state and comment are imported. A QSO already in your log (same call, date and UTC) is skipped as a duplicate. Records that fail the same checks as a manual entry are skipped and listed. If a record has no FP number it is still imported as a Javelina (logged, does not count) &mdash; edit it afterwards to add the FP# so it counts.</p>
-  <form method="post" action="index.php" enctype="multipart/form-data" class="import-form">
-    <input type="hidden" name="action" value="import_adif">
-    <label>ADIF file (.adi) <input name="adif" type="file" accept=".adi" required></label>
-    <button type="submit" class="btn">Import ADIF</button>
-  </form>
-
-  <h3>Export ADIF</h3>
-  <p>Download your whole log as an .adi file, for your own logger or a backup. The FP number is written into COMMENT as "FP#1234" (so it round-trips through the import), and the Conf box is written as QSL_RCVD (Y/N).</p>
-  <p><a class="btn" href="index.php?action=export_adif">Export ADIF</a></p>
-
   <?php if ($editRow): ?>
   <h3>Edit QSO</h3>
   <form method="post" action="index.php" class="qso-form">
@@ -638,6 +580,79 @@ $holders = $pdo->query(
       <tr><td colspan="13">No QSOs logged yet. Add your first one above, or import an ADIF file.</td></tr>
       <?php endif; ?>
   </table>
+
+<div class="tabs" role="tablist">
+  <button type="button" class="tab-btn active" data-tab="tab-map" role="tab" aria-selected="true">Map &amp; Summary</button>
+  <button type="button" class="tab-btn" data-tab="tab-adif" role="tab" aria-selected="false">ADIF Import / Export</button>
+</div>
+<section class="panel tab-panel" id="tab-map" role="tabpanel">
+  <h3>Your progress</h3>
+  <p class="summary-line">
+    <strong><?php echo $workedCount; ?></strong> states worked &nbsp;&middot;&nbsp;
+    <strong><?php echo $confirmedCount; ?></strong> of those confirmed &nbsp;&middot;&nbsp;
+    <strong><?php echo count($needed); ?></strong> still needed.
+  </p>
+  <?php if (!empty($needed)): ?>
+    <p>Still needed: <strong><?php echo fpwas_esc(implode(', ', $needed)); ?></strong></p>
+  <?php else: ?>
+    <p><strong>All 50 states worked!</strong> Apply for the award below.</p>
+  <?php endif; ?>
+  <?php if (!empty($javelinaOnly)): ?>
+    <p class="fine">Javelina only: <strong><?php echo fpwas_esc(implode(', ', $javelinaOnly)); ?></strong> &mdash; the only QSO logged there is a Javelina (no FP number), and a Javelina does not count, so those states are still needed.</p>
+  <?php endif; ?>
+  <div class="map-wrap">
+    <?php echo fpwas_us_map_svg($summary); ?>
+    <div class="map-legend">
+      <span class="legend-swatch st-confirmed"></span> Worked + confirmed
+      <span class="legend-swatch st-worked"></span> Worked, not confirmed
+      <span class="legend-swatch st-javelina"></span> Javelina only &mdash; logged, does not count
+      <span class="legend-swatch st-missing"></span> Not worked yet
+      <span class="fine">DC counts as Maryland.</span>
+    </div>
+  </div>
+
+  <h3>Progress: <?php echo count($worked); ?> / 50 states</h3>
+  <div class="state-grid">
+    <?php foreach ($states as $code => $name): ?>
+      <?php $w = isset($worked[$code]) ? $worked[$code] : null; ?>
+      <?php $jq = isset($summary[$code]['javelina_qso']) ? $summary[$code]['javelina_qso'] : null; ?>
+      <div class="state <?php echo $w ? 'worked' : ($jq ? 'javelina' : 'missing'); ?>" title="<?php echo fpwas_esc($name); ?><?php echo $w ? ' - ' . fpwas_esc($w['callsign']) . ' ' . fpwas_esc($w['qso_date']) . ' ' . fpwas_esc($w['mode']) . ((int)$w['confirmed'] ? ' (confirmed)' : ' (not confirmed)') : ($jq ? ' - Javelina only: ' . fpwas_esc($jq['callsign']) . ' ' . fpwas_esc($jq['qso_date']) . ' ' . fpwas_esc($jq['mode']) . ' - logged, does not count' : ' - not worked yet'); ?>">
+        <span class="code"><?php echo $code; ?></span>
+        <?php if ($w): ?><span class="who"><?php echo fpwas_esc($w['callsign']); ?><br><?php echo fpwas_esc($w['qso_date']); ?> <?php echo fpwas_esc($w['mode']); ?><?php echo (int)$w['confirmed'] ? ' &#10003;' : ''; ?></span><?php elseif ($jq): ?><span class="who"><?php echo fpwas_esc($jq['callsign']); ?><br><?php echo fpwas_esc($jq['qso_date']); ?> <?php echo fpwas_esc($jq['mode']); ?></span><span class="jav-note">Javelina &mdash; logged, does not count</span><?php endif; ?>
+      </div>
+    <?php endforeach; ?>
+  </div>
+  <p class="fine">A state counts when a logged QSO has that SPC and an FP number. DC counts as Maryland. A QSO with no FP number is a Javelina &mdash; logged, but it does not count toward the award, so a state with only a Javelina QSO still shows as missing. Conf (&#10003;) is shown for your records and the admin &mdash; it does not change the count.</p>
+
+  <?php if (count($worked) >= 50 && (!$myApp || $myApp['status'] === 'rejected')): ?>
+    <form method="post" action="index.php" onsubmit="return confirm('Apply for the Worked All States Award with your current 50-state log?');">
+      <input type="hidden" name="action" value="apply">
+      <button type="submit" class="btn btn-big">Apply for the Worked All States Award</button>
+    </form>
+  <?php elseif (count($worked) >= 50 && $myApp && $myApp['status'] === 'pending'): ?>
+    <p>All 50 states worked &mdash; application pending.</p>
+  <?php endif; ?>
+</section>
+<section class="panel tab-panel" id="tab-adif" role="tabpanel" hidden>
+  <h3>Import ADIF</h3>
+  <p>Log elsewhere? Upload an .adi file from your logger (up to 2 MB, 5000 QSOs per import). CALL, date, time, RSTs, frequency, mode, name, state and comment are imported. A QSO already in your log (same call, date and UTC) is skipped as a duplicate. Records that fail the same checks as a manual entry are skipped and listed. If a record has no FP number it is still imported as a Javelina (logged, does not count) &mdash; edit it afterwards to add the FP# so it counts.</p>
+  <form method="post" action="index.php" enctype="multipart/form-data" class="import-form">
+    <input type="hidden" name="action" value="import_adif">
+    <label>ADIF file (.adi) <input name="adif" type="file" accept=".adi" required></label>
+    <button type="submit" class="btn">Import ADIF</button>
+  </form>
+
+  <h3>Export ADIF</h3>
+  <p>Download your whole log as an .adi file, for your own logger or a backup. The FP number is written into COMMENT as "FP#1234" (so it round-trips through the import), and the Conf box is written as QSL_RCVD (Y/N).</p>
+  <p><a class="btn" href="index.php?action=export_adif">Export ADIF</a></p>
+  <h3>Display theme</h3>
+  <p>Choose how the award pages look &mdash; Light, Dark, or Vice Sty (the neon Vice City look from the club game). Your choice is saved in this browser and applies to the logbook, the login page and the admin page.</p>
+  <div class="theme-picker" role="radiogroup" aria-label="Display theme">
+    <label><input type="radio" name="theme" value="light" checked> Light</label>
+    <label><input type="radio" name="theme" value="dark"> Dark</label>
+    <label><input type="radio" name="theme" value="vice"> Vice Sty</label>
+  </div>
+</section>
 </section>
 <?php endif; ?>
 <script src="assets/was.js"></script>
