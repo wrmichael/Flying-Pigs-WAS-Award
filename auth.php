@@ -13,7 +13,62 @@
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/mail.php';
 
+// --- Shared session (single sign-on with the chat) --------
+// Both apps use the SAME session name and a cookie path of
+// '/', so the browser sends the same session cookie to the
+// awards folder and the chat folder, and both apps read the
+// same $_SESSION. The shared login lives in
+// $_SESSION['fp_user'] (call, fpn, name, email,
+// is_javelina): the chat writes it on login and this page
+// reads it here, and vice versa. Each app keeps its own
+// keys (fpwas_* / fpchat_*) alongside it, so neither
+// clobbers the other's data. Use this instead of a bare
+// session_start() on every awards entry page.
+define('FPWAS_SESSION_NAME', 'FPSESSION');
+
+function fpwas_session_start() {
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        return;
+    }
+    session_name(FPWAS_SESSION_NAME);
+    // Cookie for the whole site (path '/'), so the chat
+    // folder gets it too. Lifetime 0 = browser session.
+    // Positional form: works on PHP 7.4 and newer.
+    session_set_cookie_params(0, '/', '', false, true);
+    session_start();
+}
+
+// Adopt a login made on the chat: if the shared key is
+// present and this page has no login of its own yet, set
+// the awards keys from it. An FP member (is_javelina = 0)
+// is logged in here with the same account. A Javelina
+// (is_javelina = 1) has no awards account, so they are
+// NOT logged in here - and any awards keys left over from
+// an earlier FP login are cleared, so a Javelina can never
+// inherit them.
+function fpwas_sso_adopt() {
+    if (empty($_SESSION['fp_user']) || !is_array($_SESSION['fp_user'])) {
+        return;
+    }
+    $u = $_SESSION['fp_user'];
+    if (!empty($u['is_javelina'])) {
+        unset($_SESSION['fpwas_call'], $_SESSION['fpwas_fpn'],
+              $_SESSION['fpwas_name'], $_SESSION['fpwas_email']);
+        return;
+    }
+    if (empty($u['call']) || empty($u['fpn'])) {
+        return;
+    }
+    if (empty($_SESSION['fpwas_call'])) {
+        $_SESSION['fpwas_call']  = $u['call'];
+        $_SESSION['fpwas_fpn']   = (int)$u['fpn'];
+        $_SESSION['fpwas_name']  = isset($u['name']) ? $u['name'] : '';
+        $_SESSION['fpwas_email'] = isset($u['email']) ? $u['email'] : '';
+    }
+}
+
 function fpwas_logged_in() {
+    fpwas_sso_adopt();
     return !empty($_SESSION['fpwas_call']) && !empty($_SESSION['fpwas_fpn']);
 }
 
@@ -60,13 +115,26 @@ function fpwas_do_login($user) {
     $_SESSION['fpwas_fpn']   = (int)$user['fp_number'];
     $_SESSION['fpwas_name']  = $user['name'];
     $_SESSION['fpwas_email'] = $user['email'];
+    // Shared key for single sign-on: the chat reads this
+    // and logs the member in there too. The FP number is
+    // stored negative (the awards convention).
+    $_SESSION['fp_user'] = array(
+        'call'        => $user['callsign'],
+        'fpn'         => (int)$user['fp_number'],
+        'name'        => $user['name'],
+        'email'       => $user['email'],
+        'is_javelina' => 0,
+    );
 }
 
 function fpwas_do_logout() {
     unset($_SESSION['fpwas_call'], $_SESSION['fpwas_fpn'],
-          $_SESSION['fpwas_name'], $_SESSION['fpwas_email']);
+          $_SESSION['fpwas_name'], $_SESSION['fpwas_email'],
+          $_SESSION['fp_user']);
     // Keep any other session data (e.g. an admin flag) intact;
     // this system uses one unified login, so there is none.
+    // Clearing fp_user logs the member out of the chat too
+    // (single sign-on works both ways).
 }
 
 // Handle the account POST actions: login, logout,

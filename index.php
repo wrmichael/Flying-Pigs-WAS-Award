@@ -8,8 +8,9 @@
 // (callsign + FP number + email, checked against the roster);
 // only its password_hash() is stored. See auth.php.
 // ============================================================
-session_start();
 require_once __DIR__ . '/auth.php';
+fpwas_session_start(); // shared session (single sign-on with the chat)
+fpwas_sso_adopt();     // adopt a login made on the chat
 require_once __DIR__ . '/adif.php';
 require_once __DIR__ . '/usmap.php';
 require_once __DIR__ . '/worldmap.php';

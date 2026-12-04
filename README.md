@@ -178,6 +178,20 @@ from the site, and can download a standalone copy.
   `mail()` is broken. The "From" address is `FPWAS_MAIL_FROM` in `config.php`; many
   hosts require it to be an address on your own domain.
 
+## Single sign-on with the chat
+
+- This award system and the Flying Pigs Morse chat room share one database
+  (`was.sqlite`) and one login. Both use the session name `FPSESSION` with a cookie
+  path of `/`, and a shared session key `$_SESSION['fp_user']` (callsign, FP number,
+  name, email, `is_javelina`). Log in on either one and you are logged in on both;
+  log out of either one and you are logged out of both.
+- A Javelina (a chat member with no FP number) is recognised by the chat only. The
+  awards page treats a Javelina as not logged in — it never creates an awards account
+  for them, and they cannot use the logbook.
+- The shared session only works while both apps run on the same host (the cookie is
+  for the whole site). If the chat is installed on its own (its own `chat.sqlite`,
+  standalone mode), there is no shared login.
+
 ## Summary and map
 
 - The logbook page shows a summary: states worked, of those confirmed, and still needed

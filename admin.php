@@ -9,8 +9,9 @@
 // local members table) OR the admin list in config.php.
 // See fpwas_is_admin() in auth.php.
 // ============================================================
-session_start();
 require_once __DIR__ . '/auth.php';
+fpwas_session_start(); // shared session (single sign-on with the chat)
+fpwas_sso_adopt();     // adopt a login made on the chat
 
 $pdo = fpwas_db();
 $states = fpwas_us_states();
