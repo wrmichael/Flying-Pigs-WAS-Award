@@ -1,0 +1,645 @@
+<?php
+// ============================================================
+// Flying Pigs WAS Award - member logbook + progress (v2)
+// Login is callsign + password. The password is emailed to
+// the member when they request access (callsign + FP number
+// + email, checked against the roster); only its
+// password_hash() is stored. See auth.php.
+// ============================================================
+session_start();
+require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/adif.php';
+require_once __DIR__ . '/usmap.php';
+
+$pdo = fpwas_db();
+$states = fpwas_us_states();
+$modes = array('CW', 'SSB', 'AM', 'Digital');
+$errors = array();
+$notice = '';
+
+// Validate one QSO's fields. Returns array($clean, $errors).
+function fpwas_validate_qso($in) {
+    global $states, $modes;
+    $errs = array();
+    $c = array();
+
+    $c['callsign'] = fpwas_normalise_callsign(isset($in['callsign']) ? $in['callsign'] : '');
+    if ($c['callsign'] === '' || !fpwas_valid_callsign($c['callsign'])) {
+        $errs[] = 'Callsign does not look like a valid callsign.';
+    }
+    $c['qso_date'] = trim(isset($in['qso_date']) ? $in['qso_date'] : '');
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $c['qso_date'])) {
+        $errs[] = 'Date must be YYYY-MM-DD.';
+    } else {
+        list($y, $m, $d) = explode('-', $c['qso_date']);
+        if (!checkdate((int)$m, (int)$d, (int)$y)) {
+            $errs[] = 'Date is not a real calendar date.';
+        } elseif ($c['qso_date'] > date('Y-m-d')) {
+            $errs[] = 'Date cannot be in the future.';
+        }
+    }
+    $c['utc'] = preg_replace('/\D/', '', isset($in['utc']) ? $in['utc'] : '');
+    if (!preg_match('/^\d{4}$/', $c['utc']) || (int)substr($c['utc'], 0, 2) > 23 || (int)substr($c['utc'], 2, 2) > 59) {
+        $errs[] = 'UTC must be a 4-digit time, 0000-2359.';
+    }
+    foreach (array('rst_sent', 'rst_rcvd') as $f) {
+        $c[$f] = preg_replace('/\D/', '', isset($in[$f]) ? $in[$f] : '');
+        if (!preg_match('/^[1-5][1-9][1-9]$/', $c[$f])) {
+            $errs[] = ($f === 'rst_sent' ? 'Sent RST' : 'Rcvd RST') . ' must be 3 digits, e.g. 599.';
+        }
+    }
+    $c['khz'] = trim(isset($in['khz']) ? $in['khz'] : '');
+    if (!is_numeric($c['khz']) || (float)$c['khz'] < 1000 || (float)$c['khz'] > 30000) {
+        $errs[] = 'KHz must be a frequency between 1000 and 30000.';
+    }
+    $c['mode'] = strtoupper(trim(isset($in['mode']) ? $in['mode'] : ''));
+    // 'Digital' is the only mode with a lower-case letter; strtoupper
+    // above turns it into 'DIGITAL', so map it back before the check.
+    if ($c['mode'] === 'DIGITAL') {
+        $c['mode'] = 'Digital';
+    }
+    if (!in_array($c['mode'], $modes, true)) {
+        $errs[] = 'Mode must be CW, SSB, AM or Digital.';
+    }
+    $c['name'] = strtoupper(trim(isset($in['name']) ? $in['name'] : ''));
+    if (strlen($c['name']) > FPWAS_MAX_NAME_CHARS) {
+        $errs[] = 'Name is too long.';
+    }
+    $c['spc'] = strtoupper(trim(isset($in['spc']) ? $in['spc'] : ''));
+    if (!preg_match('/^[A-Z]{2}$/', $c['spc']) || (!isset($states[$c['spc']]) && $c['spc'] !== 'DC')) {
+        $errs[] = 'SPC must be a 2-letter US state code (DC counts as MD).';
+    }
+    $c['fp'] = preg_replace('/\D/', '', isset($in['fp']) ? $in['fp'] : '');
+    if ($c['fp'] !== '' && ((int)$c['fp'] < 1 || (int)$c['fp'] > 99999)) {
+        $errs[] = 'FP# must be between 1 and 99999, or left blank.';
+    }
+    $c['comment'] = trim(isset($in['comment']) ? $in['comment'] : '');
+    if (strlen($c['comment']) > FPWAS_MAX_COMMENT_CHARS) {
+        $errs[] = 'Comment is too long.';
+    }
+    $c['confirmed'] = !empty($in['confirmed']) ? 1 : 0;
+    return array($c, $errs);
+}
+
+// Insert one validated QSO for the logged-in member.
+function fpwas_insert_qso(PDO $pdo, $me, $c) {
+    $now = time();
+    $stmt = $pdo->prepare(
+        "INSERT INTO qsos (owner_call, owner_fpn, callsign, qso_date, utc, rst_sent, rst_rcvd, khz, mode, name, spc, fp, comment, confirmed, created_at, updated_at)
+         VALUES (:oc, :of, :call, :d, :u, :rs, :rr, :khz, :mode, :name, :spc, :fp, :com, :conf, :now, :now)"
+    );
+    $stmt->execute(array(
+        ':oc' => $me['call'], ':of' => $me['fpn'], ':call' => $c['callsign'],
+        ':d' => $c['qso_date'], ':u' => $c['utc'], ':rs' => $c['rst_sent'],
+        ':rr' => $c['rst_rcvd'], ':khz' => $c['khz'], ':mode' => $c['mode'],
+        ':name' => $c['name'], ':spc' => $c['spc'], ':fp' => $c['fp'],
+        ':com' => $c['comment'], ':conf' => $c['confirmed'], ':now' => $now,
+    ));
+    return (int)$pdo->lastInsertId();
+}
+
+// ---------------- POST actions ----------------
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    // Account actions first (login, logout, request password,
+    // forgot password). Login/logout redirect and exit.
+    list($authErrs, $authNotice) = fpwas_auth_post($pdo, 'index.php');
+    $errors = array_merge($errors, $authErrs);
+    if ($authNotice !== '') {
+        $notice = $authNotice;
+    }
+
+    $action = isset($_POST['action']) ? $_POST['action'] : '';
+
+    if (fpwas_logged_in() && $action === 'add') {
+        list($c, $errs) = fpwas_validate_qso($_POST);
+        $errors = array_merge($errors, $errs);
+        if (empty($errs)) {
+            fpwas_insert_qso($pdo, fpwas_me(), $c);
+            $notice = 'QSO with ' . $c['callsign'] . ' added.';
+            header('Location: index.php?notice=' . urlencode($notice));
+            exit;
+        }
+    } elseif (fpwas_logged_in() && $action === 'edit_save') {
+        $id = (int)(isset($_POST['id']) ? $_POST['id'] : 0);
+        $me = fpwas_me();
+        $own = $pdo->prepare("SELECT id FROM qsos WHERE id = :id AND owner_call = :c AND owner_fpn = :f");
+        $own->execute(array(':id' => $id, ':c' => $me['call'], ':f' => $me['fpn']));
+        if (!$own->fetch()) {
+            $errors[] = 'That QSO is not yours to edit.';
+        } else {
+            list($c, $errs) = fpwas_validate_qso($_POST);
+            $errors = array_merge($errors, $errs);
+            if (empty($errs)) {
+                $stmt = $pdo->prepare(
+                    "UPDATE qsos SET callsign = :call, qso_date = :d, utc = :u, rst_sent = :rs,
+                     rst_rcvd = :rr, khz = :khz, mode = :mode, name = :name, spc = :spc,
+                     fp = :fp, comment = :com, confirmed = :conf, updated_at = :now WHERE id = :id"
+                );
+                $stmt->execute(array(
+                    ':call' => $c['callsign'], ':d' => $c['qso_date'], ':u' => $c['utc'],
+                    ':rs' => $c['rst_sent'], ':rr' => $c['rst_rcvd'], ':khz' => $c['khz'],
+                    ':mode' => $c['mode'], ':name' => $c['name'], ':spc' => $c['spc'],
+                    ':fp' => $c['fp'], ':com' => $c['comment'], ':conf' => $c['confirmed'],
+                    ':now' => time(), ':id' => $id,
+                ));
+                header('Location: index.php?notice=' . urlencode('QSO updated.'));
+                exit;
+            }
+        }
+    } elseif (fpwas_logged_in() && $action === 'delete') {
+        $id = (int)(isset($_POST['id']) ? $_POST['id'] : 0);
+        $me = fpwas_me();
+        $stmt = $pdo->prepare("DELETE FROM qsos WHERE id = :id AND owner_call = :c AND owner_fpn = :f");
+        $stmt->execute(array(':id' => $id, ':c' => $me['call'], ':f' => $me['fpn']));
+        header('Location: index.php?notice=' . urlencode('QSO deleted.'));
+        exit;
+    } elseif (fpwas_logged_in() && $action === 'conf') {
+        $id = (int)(isset($_POST['id']) ? $_POST['id'] : 0);
+        $conf = !empty($_POST['confirmed']) ? 1 : 0;
+        $me = fpwas_me();
+        $stmt = $pdo->prepare("UPDATE qsos SET confirmed = :conf, updated_at = :now WHERE id = :id AND owner_call = :c AND owner_fpn = :f");
+        $stmt->execute(array(':conf' => $conf, ':now' => time(), ':id' => $id, ':c' => $me['call'], ':f' => $me['fpn']));
+        header('Location: index.php');
+        exit;
+    } elseif (fpwas_logged_in() && $action === 'import_adif') {
+        $me = fpwas_me();
+        $result = array(
+            'total' => 0, 'imported' => array(), 'duplicates' => array(),
+            'invalid' => array(), 'missing_fp' => array(), 'error' => '',
+        );
+        if (!isset($_FILES['adif']) || !is_array($_FILES['adif']) || $_FILES['adif']['error'] !== UPLOAD_ERR_OK) {
+            $result['error'] = 'No ADIF file was uploaded. Choose a .adi file and try again.';
+        } elseif ($_FILES['adif']['size'] > 2 * 1024 * 1024) {
+            $result['error'] = 'That file is over the 2 MB limit. Split it and import it in parts.';
+        } else {
+            $ext = strtolower(pathinfo(isset($_FILES['adif']['name']) ? $_FILES['adif']['name'] : '', PATHINFO_EXTENSION));
+            if ($ext !== 'adi') {
+                $result['error'] = 'That does not look like an ADIF file - it must end in .adi';
+            } else {
+                $text = file_get_contents($_FILES['adif']['tmp_name']);
+                $records = fpwas_parse_adif($text === false ? '' : $text);
+                if (count($records) > 5000) {
+                    $result['error'] = 'That file has ' . count($records) . ' records - the limit is 5000 per import. Split it and try again.';
+                } else {
+                    $result['total'] = count($records);
+                    $dup = $pdo->prepare(
+                        "SELECT id FROM qsos WHERE owner_call = :oc AND owner_fpn = :of
+                         AND callsign = :call AND qso_date = :d AND utc = :u LIMIT 1"
+                    );
+                    foreach ($records as $rec) {
+                        $q = fpwas_adif_to_qso($rec);
+                        $rawCall = isset($rec['CALL']) ? fpwas_normalise_callsign($rec['CALL']) : '';
+                        list($c, $errs) = fpwas_validate_qso($q);
+                        if (!empty($errs)) {
+                            $result['invalid'][] = array(
+                                'call' => $rawCall !== '' ? $rawCall : '(no call)',
+                                'reason' => implode('; ', $errs),
+                            );
+                            continue;
+                        }
+                        $dup->execute(array(
+                            ':oc' => $me['call'], ':of' => $me['fpn'],
+                            ':call' => $c['callsign'], ':d' => $c['qso_date'], ':u' => $c['utc'],
+                        ));
+                        if ($dup->fetch()) {
+                            $result['duplicates'][] = $c['callsign'] . ' ' . $c['qso_date'] . ' ' . $c['utc'];
+                            continue;
+                        }
+                        $id = fpwas_insert_qso($pdo, $me, $c);
+                        $result['imported'][] = $id;
+                        if ($c['fp'] === '') {
+                            $result['missing_fp'][] = array(
+                                'id' => $id, 'call' => $c['callsign'],
+                                'date' => $c['qso_date'], 'spc' => $c['spc'],
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        $_SESSION['fpwas_import'] = $result;
+        header('Location: index.php');
+        exit;
+    } elseif (fpwas_logged_in() && $action === 'apply') {
+        $me = fpwas_me();
+        $worked = fpwas_worked_states($pdo, $me['call'], $me['fpn']);
+        if (count($worked) < 50) {
+            $errors[] = 'You have worked ' . count($worked) . ' of 50 states. All 50 are needed before you can apply.';
+        } else {
+            $existing = $pdo->prepare(
+                "SELECT status FROM applications WHERE applicant_call = :c AND applicant_fpn = :f
+                 AND status IN ('pending','approved') ORDER BY id DESC LIMIT 1"
+            );
+            $existing->execute(array(':c' => $me['call'], ':f' => $me['fpn']));
+            if ($existing->fetch()) {
+                $errors[] = 'You already have a pending or approved application.';
+            } else {
+                $snap = array();
+                foreach ($worked as $st => $q) {
+                    $snap[$st] = array(
+                        'qso_id' => (int)$q['id'], 'call' => $q['callsign'],
+                        'date' => $q['qso_date'], 'utc' => $q['utc'],
+                        'mode' => $q['mode'], 'conf' => (int)$q['confirmed'],
+                    );
+                }
+                $stmt = $pdo->prepare(
+                    "INSERT INTO applications (applicant_call, applicant_fpn, applicant_name, applied_at, status, snapshot)
+                     VALUES (:c, :f, :n, :t, 'pending', :s)"
+                );
+                $stmt->execute(array(
+                    ':c' => $me['call'], ':f' => $me['fpn'], ':n' => $me['name'],
+                    ':t' => time(), ':s' => json_encode($snap),
+                ));
+                $appId = (int)$pdo->lastInsertId();
+                // Notify the admins by email (best effort - a
+                // mail failure must never lose the application;
+                // the pending listing on admin.php is the record).
+                $appRow = array(
+                    'applicant_call' => $me['call'], 'applicant_fpn' => $me['fpn'],
+                    'applicant_name' => $me['name'], 'applied_at' => time(),
+                );
+                fpwas_notify_admins($pdo, $appRow);
+                header('Location: index.php?notice=' . urlencode('Application submitted. An admin will review it.'));
+                exit;
+            }
+        }
+    }
+}
+
+if (!empty($_GET['notice'])) {
+    $notice = $_GET['notice'];
+}
+
+// ADIF export (GET): the logged-in member's whole log as a
+// .adi download. FP# goes into COMMENT as "FP#1234" so it
+// round-trips through the import; Conf becomes QSL_RCVD.
+if (isset($_GET['action']) && $_GET['action'] === 'export_adif') {
+    if (!fpwas_logged_in()) {
+        header('Location: index.php');
+        exit;
+    }
+    $me = fpwas_me();
+    $stmt = $pdo->prepare(
+        "SELECT * FROM qsos WHERE owner_call = :c AND owner_fpn = :f
+         ORDER BY qso_date ASC, utc ASC, id ASC"
+    );
+    $stmt->execute(array(':c' => $me['call'], ':f' => $me['fpn']));
+    $rows = $stmt->fetchAll();
+    $adi = "Flying Pigs WAS Award - log export for " . $me['call'] . " (FP#" . (int)$me['fpn'] . ")\n"
+        . "<ADIF_VER:5>3.1.0\n"
+        . "<PROGRAMID:17>Flying Pigs WAS\n"
+        . "<EOH>\n";
+    foreach ($rows as $r) {
+        $comment = fpwas_adif_value($r['comment']);
+        if (trim((string)$r['fp']) !== '') {
+            $comment = trim($comment . ($comment !== '' ? ' ' : '') . 'FP#' . (int)$r['fp']);
+        }
+        $fields = array(
+            'CALL'     => fpwas_adif_value($r['callsign']),
+            'QSO_DATE' => str_replace('-', '', $r['qso_date']),
+            'TIME_ON'  => $r['utc'],
+            'RST_SENT' => $r['rst_sent'],
+            'RST_RCVD' => $r['rst_rcvd'],
+            // Stored kHz back to MHz, decimals kept, no trailing zeros.
+            'FREQ'     => rtrim(rtrim(number_format((float)$r['khz'] / 1000, 4, '.', ''), '0'), '.'),
+            'MODE'     => $r['mode'],
+            'NAME'     => fpwas_adif_value($r['name']),
+            'STATE'    => $r['spc'],
+        );
+        if ($comment !== '') {
+            $fields['COMMENT'] = $comment;
+        }
+        $fields['QSL_RCVD'] = ((int)$r['confirmed'] === 1) ? 'Y' : 'N';
+        foreach ($fields as $k => $v) {
+            $adi .= '<' . $k . ':' . strlen($v) . '>' . $v;
+        }
+        $adi .= "<EOR>\n";
+    }
+    $file = 'flying-pigs-was-' . strtolower($me['call']) . '-' . date('Ymd') . '.adi';
+    header('Content-Type: text/plain; charset=utf-8');
+    header('Content-Disposition: attachment; filename="' . $file . '"');
+    echo $adi;
+    exit;
+}
+
+// Import result from a previous POST (shown once, then cleared).
+$importResult = null;
+if (!empty($_SESSION['fpwas_import'])) {
+    $importResult = $_SESSION['fpwas_import'];
+    unset($_SESSION['fpwas_import']);
+}
+
+// ---------------- Load view data ----------------
+$me = fpwas_logged_in() ? fpwas_me() : null;
+$qsos = array();
+$worked = array();
+$summary = array();
+$myApp = null;
+$editRow = null;
+if ($me) {
+    $stmt = $pdo->prepare("SELECT * FROM qsos WHERE owner_call = :c AND owner_fpn = :f ORDER BY qso_date DESC, utc DESC, id DESC");
+    $stmt->execute(array(':c' => $me['call'], ':f' => $me['fpn']));
+    $qsos = $stmt->fetchAll();
+    $worked = fpwas_worked_states($pdo, $me['call'], $me['fpn']);
+    $summary = fpwas_state_summary($pdo, $me['call'], $me['fpn']);
+    $stmt = $pdo->prepare("SELECT * FROM applications WHERE applicant_call = :c AND applicant_fpn = :f ORDER BY id DESC LIMIT 1");
+    $stmt->execute(array(':c' => $me['call'], ':f' => $me['fpn']));
+    $myApp = $stmt->fetch();
+    if (!empty($_GET['edit'])) {
+        $id = (int)$_GET['edit'];
+        foreach ($qsos as $q) {
+            if ((int)$q['id'] === $id) { $editRow = $q; break; }
+        }
+    }
+}
+$holders = $pdo->query(
+    "SELECT applicant_call, applicant_name, cert_number, approved_at FROM applications
+     WHERE status = 'approved' ORDER BY cert_number ASC"
+)->fetchAll();
+?>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flying Pigs Worked All States Award</title>
+<link rel="stylesheet" href="assets/was.css">
+</head>
+<body>
+<div class="banner">
+  <div class="pig" aria-hidden="true">&#128022;</div>
+  <div>
+    <h1>Flying Pigs International QRP Club</h1>
+    <p class="tagline">Club station W8PIG &mdash; Worked All States Award &mdash; QRP only, members only</p>
+  </div>
+</div>
+
+<?php if (!empty($errors)): ?>
+  <div class="error box"><?php foreach ($errors as $e): ?><p><?php echo fpwas_esc($e); ?></p><?php endforeach; ?></div>
+<?php endif; ?>
+<?php if ($notice !== ''): ?>
+  <div class="notice box"><p><?php echo fpwas_esc($notice); ?></p></div>
+<?php endif; ?>
+
+<?php if (!$me): ?>
+<section class="panel">
+  <h2>Member login</h2>
+  <p>Log in with your callsign and the password that was emailed to you when you requested access. The password is only for this award system.</p>
+  <form method="post" action="index.php" class="login-form">
+    <input type="hidden" name="action" value="login">
+    <label>Callsign <input name="callsign" type="text" autocomplete="off" autocapitalize="characters" required></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+    <button type="submit" class="btn">Log in</button>
+  </form>
+  <h3>Need a password?</h3>
+  <p>First time here? Enter your callsign, FP number and email address. The system checks the pair against the club roster and emails you a random password. The password is never shown on screen.</p>
+  <form method="post" action="index.php" class="login-form">
+    <input type="hidden" name="action" value="request_password">
+    <label>Callsign <input name="callsign" type="text" autocomplete="off" autocapitalize="characters" required></label>
+    <label>FP# <input name="fp" type="text" inputmode="numeric" autocomplete="off" required></label>
+    <label>Email <input name="email" type="email" autocomplete="email" required></label>
+    <button type="submit" class="btn">Email me a password</button>
+  </form>
+  <h3>Forgot your password?</h3>
+  <p>Enter the same callsign, FP number and email your account was created with, and a new password will be emailed to that address. Your old password stops working.</p>
+  <form method="post" action="index.php" class="login-form">
+    <input type="hidden" name="action" value="forgot">
+    <label>Callsign <input name="callsign" type="text" autocomplete="off" autocapitalize="characters" required></label>
+    <label>FP# <input name="fp" type="text" inputmode="numeric" autocomplete="off" required></label>
+    <label>Email <input name="email" type="email" autocomplete="email" required></label>
+    <button type="submit" class="btn">Send me a new password</button>
+  </form>
+  <h3>How it works</h3>
+  <ul>
+    <li>Log your QSOs below, one row per contact: call, date, UTC, RSTs, frequency, mode, name, SPC (state), FP# and a comment. Or import an ADIF file from your own logger.</li>
+    <li>Modes: CW, SSB, AM, Digital. Both sides must be QRP and have an FP number for the QSO to count.</li>
+    <li>A state counts when you have a logged QSO with that SPC and an FP number. The District of Columbia counts as Maryland.</li>
+    <li>A station with no FP number is a <strong>Javelina</strong> (the club's word for a station that is not a Flying Pig). A Javelina QSO is logged, but it does not count toward the award &mdash; so a state with only a Javelina QSO still shows as missing.</li>
+    <li>Tick the Conf box on a QSO once you have confirmed it. Conf does not change the count &mdash; the admin is the final check.</li>
+    <li>When all 50 states are worked, apply for the award. An admin reviews your log and, once approved, you collect a printable certificate here.</li>
+  </ul>
+</section>
+<section class="panel">
+  <h2>Worked All States holders</h2>
+  <?php if (empty($holders)): ?>
+    <p>No certificates issued yet. The first piggie to work all 50 states gets WAS-001.</p>
+  <?php else: ?>
+    <table class="holders">
+      <tr><th>Certificate</th><th>Callsign</th><th>Name</th><th>Date issued</th></tr>
+      <?php foreach ($holders as $h): ?>
+      <tr>
+        <td><?php echo fpwas_esc($h['cert_number']); ?></td>
+        <td><?php echo fpwas_esc($h['applicant_call']); ?></td>
+        <td><?php echo fpwas_esc($h['applicant_name']); ?></td>
+        <td><?php echo $h['approved_at'] ? date('Y-m-d', (int)$h['approved_at']) : ''; ?></td>
+      </tr>
+      <?php endforeach; ?>
+    </table>
+  <?php endif; ?>
+</section>
+<?php else: ?>
+<?php
+  $workedCount = 0; $confirmedCount = 0; $needed = array(); $javelinaOnly = array();
+  foreach ($summary as $code => $s) {
+      if ($s['status'] === 'missing' || $s['status'] === 'javelina') { $needed[] = $code; }
+      else { $workedCount++; if ($s['status'] === 'confirmed') { $confirmedCount++; } }
+      if ($s['status'] === 'javelina') { $javelinaOnly[] = $code; }
+  }
+?>
+<section class="panel">
+  <h2>Worked All States logbook for <?php echo fpwas_esc($me['call']); ?></h2>
+  <p><?php echo fpwas_esc($me['name']); ?> &mdash; FP# <?php echo (int)$me['fpn']; ?> &nbsp;|&nbsp; <a href="admin.php">Admin page</a> &nbsp;|&nbsp;
+  <form method="post" action="index.php" class="inline-form"><input type="hidden" name="action" value="logout"><button type="submit" class="btn btn-small">Log out</button></form></p>
+
+  <?php if ($myApp): ?>
+    <?php if ($myApp['status'] === 'pending'): ?>
+      <div class="notice box"><p><strong>Application pending.</strong> You applied on <?php echo date('Y-m-d', (int)$myApp['applied_at']); ?>. An admin is reviewing your 50-state log.</p></div>
+    <?php elseif ($myApp['status'] === 'approved'): ?>
+      <div class="notice box"><p><strong>Award approved!</strong> Certificate <?php echo fpwas_esc($myApp['cert_number']); ?>, approved by <?php echo fpwas_esc($myApp['approved_by']); ?> on <?php echo date('Y-m-d', (int)$myApp['approved_at']); ?>.
+      <a class="btn" href="certificate.php?id=<?php echo (int)$myApp['id']; ?>">Collect your certificate</a></p></div>
+    <?php elseif ($myApp['status'] === 'rejected'): ?>
+      <div class="error box"><p><strong>Application not approved.</strong> <?php echo fpwas_esc($myApp['reject_reason']); ?> Fix your log and apply again once all 50 states are worked.</p></div>
+    <?php endif; ?>
+  <?php endif; ?>
+
+  <?php if ($importResult): ?>
+    <div class="notice box">
+      <p><strong>ADIF import:</strong>
+      <?php echo (int)count($importResult['imported']); ?> imported,
+      <?php echo (int)count($importResult['duplicates']); ?> duplicates skipped,
+      <?php echo (int)count($importResult['invalid']); ?> invalid skipped,
+      <?php echo (int)count($importResult['missing_fp']); ?> imported as Javelina (no FP number &mdash; logged, does not count).
+      <?php if ($importResult['error'] !== ''): ?> <?php echo fpwas_esc($importResult['error']); ?><?php endif; ?>
+      </p>
+      <?php if (!empty($importResult['duplicates'])): ?>
+        <p class="fine">Duplicates (already in your log): <?php echo fpwas_esc(implode(', ', $importResult['duplicates'])); ?></p>
+      <?php endif; ?>
+      <?php if (!empty($importResult['invalid'])): ?>
+        <p class="fine">Not imported:</p>
+        <ul class="fine">
+          <?php foreach ($importResult['invalid'] as $inv): ?>
+          <li><?php echo fpwas_esc($inv['call']); ?> &mdash; <?php echo fpwas_esc($inv['reason']); ?></li>
+          <?php endforeach; ?>
+        </ul>
+      <?php endif; ?>
+      <?php if (!empty($importResult['missing_fp'])): ?>
+        <p><strong>Imported as Javelina</strong> (no FP number &mdash; logged, but they do not count toward the award yet) &mdash; click Edit to add the FP#:</p>
+        <ul>
+          <?php foreach ($importResult['missing_fp'] as $mf): ?>
+          <li><?php echo fpwas_esc($mf['call']); ?>, <?php echo fpwas_esc($mf['date']); ?>, <?php echo fpwas_esc($mf['spc']); ?> &mdash; <a href="index.php?edit=<?php echo (int)$mf['id']; ?>">Edit</a></li>
+          <?php endforeach; ?>
+        </ul>
+      <?php endif; ?>
+    </div>
+  <?php endif; ?>
+
+  <h3>Your progress</h3>
+  <p class="summary-line">
+    <strong><?php echo $workedCount; ?></strong> states worked &nbsp;&middot;&nbsp;
+    <strong><?php echo $confirmedCount; ?></strong> of those confirmed &nbsp;&middot;&nbsp;
+    <strong><?php echo count($needed); ?></strong> still needed.
+  </p>
+  <?php if (!empty($needed)): ?>
+    <p>Still needed: <strong><?php echo fpwas_esc(implode(', ', $needed)); ?></strong></p>
+  <?php else: ?>
+    <p><strong>All 50 states worked!</strong> Apply for the award below.</p>
+  <?php endif; ?>
+  <?php if (!empty($javelinaOnly)): ?>
+    <p class="fine">Javelina only: <strong><?php echo fpwas_esc(implode(', ', $javelinaOnly)); ?></strong> &mdash; the only QSO logged there is a Javelina (no FP number), and a Javelina does not count, so those states are still needed.</p>
+  <?php endif; ?>
+  <div class="map-wrap">
+    <?php echo fpwas_us_map_svg($summary); ?>
+    <div class="map-legend">
+      <span class="legend-swatch st-confirmed"></span> Worked + confirmed
+      <span class="legend-swatch st-worked"></span> Worked, not confirmed
+      <span class="legend-swatch st-javelina"></span> Javelina only &mdash; logged, does not count
+      <span class="legend-swatch st-missing"></span> Not worked yet
+      <span class="fine">DC counts as Maryland.</span>
+    </div>
+  </div>
+
+  <h3>Progress: <?php echo count($worked); ?> / 50 states</h3>
+  <div class="state-grid">
+    <?php foreach ($states as $code => $name): ?>
+      <?php $w = isset($worked[$code]) ? $worked[$code] : null; ?>
+      <?php $jq = isset($summary[$code]['javelina_qso']) ? $summary[$code]['javelina_qso'] : null; ?>
+      <div class="state <?php echo $w ? 'worked' : ($jq ? 'javelina' : 'missing'); ?>" title="<?php echo fpwas_esc($name); ?><?php echo $w ? ' - ' . fpwas_esc($w['callsign']) . ' ' . fpwas_esc($w['qso_date']) . ' ' . fpwas_esc($w['mode']) . ((int)$w['confirmed'] ? ' (confirmed)' : ' (not confirmed)') : ($jq ? ' - Javelina only: ' . fpwas_esc($jq['callsign']) . ' ' . fpwas_esc($jq['qso_date']) . ' ' . fpwas_esc($jq['mode']) . ' - logged, does not count' : ' - not worked yet'); ?>">
+        <span class="code"><?php echo $code; ?></span>
+        <?php if ($w): ?><span class="who"><?php echo fpwas_esc($w['callsign']); ?><br><?php echo fpwas_esc($w['qso_date']); ?> <?php echo fpwas_esc($w['mode']); ?><?php echo (int)$w['confirmed'] ? ' &#10003;' : ''; ?></span><?php elseif ($jq): ?><span class="who"><?php echo fpwas_esc($jq['callsign']); ?><br><?php echo fpwas_esc($jq['qso_date']); ?> <?php echo fpwas_esc($jq['mode']); ?></span><span class="jav-note">Javelina &mdash; logged, does not count</span><?php endif; ?>
+      </div>
+    <?php endforeach; ?>
+  </div>
+  <p class="fine">A state counts when a logged QSO has that SPC and an FP number. DC counts as Maryland. A QSO with no FP number is a Javelina &mdash; logged, but it does not count toward the award, so a state with only a Javelina QSO still shows as missing. Conf (&#10003;) is shown for your records and the admin &mdash; it does not change the count.</p>
+
+  <?php if (count($worked) >= 50 && (!$myApp || $myApp['status'] === 'rejected')): ?>
+    <form method="post" action="index.php" onsubmit="return confirm('Apply for the Worked All States Award with your current 50-state log?');">
+      <input type="hidden" name="action" value="apply">
+      <button type="submit" class="btn btn-big">Apply for the Worked All States Award</button>
+    </form>
+  <?php elseif (count($worked) >= 50 && $myApp && $myApp['status'] === 'pending'): ?>
+    <p>All 50 states worked &mdash; application pending.</p>
+  <?php endif; ?>
+
+  <h3>Import ADIF</h3>
+  <p>Log elsewhere? Upload an .adi file from your logger (up to 2 MB, 5000 QSOs per import). CALL, date, time, RSTs, frequency, mode, name, state and comment are imported. A QSO already in your log (same call, date and UTC) is skipped as a duplicate. Records that fail the same checks as a manual entry are skipped and listed. If a record has no FP number it is still imported as a Javelina (logged, does not count) &mdash; edit it afterwards to add the FP# so it counts.</p>
+  <form method="post" action="index.php" enctype="multipart/form-data" class="import-form">
+    <input type="hidden" name="action" value="import_adif">
+    <label>ADIF file (.adi) <input name="adif" type="file" accept=".adi" required></label>
+    <button type="submit" class="btn">Import ADIF</button>
+  </form>
+
+  <h3>Export ADIF</h3>
+  <p>Download your whole log as an .adi file, for your own logger or a backup. The FP number is written into COMMENT as "FP#1234" (so it round-trips through the import), and the Conf box is written as QSL_RCVD (Y/N).</p>
+  <p><a class="btn" href="index.php?action=export_adif">Export ADIF</a></p>
+
+  <?php if ($editRow): ?>
+  <h3>Edit QSO</h3>
+  <form method="post" action="index.php" class="qso-form">
+    <input type="hidden" name="action" value="edit_save">
+    <input type="hidden" name="id" value="<?php echo (int)$editRow['id']; ?>">
+    <table class="log">
+      <tr><th>Call</th><th>Date</th><th>UTC</th><th>Sent RST</th><th>Rcvd RST</th><th>KHz</th><th>Mode</th><th>Name</th><th>SPC</th><th>FP#</th><th>Comment</th><th>Conf</th><th></th></tr>
+      <tr>
+        <td><input name="callsign" value="<?php echo fpwas_esc($editRow['callsign']); ?>" size="8" required></td>
+        <td><input name="qso_date" type="date" value="<?php echo fpwas_esc($editRow['qso_date']); ?>" required></td>
+        <td><input name="utc" value="<?php echo fpwas_esc($editRow['utc']); ?>" size="4" required></td>
+        <td><input name="rst_sent" value="<?php echo fpwas_esc($editRow['rst_sent']); ?>" size="3" required></td>
+        <td><input name="rst_rcvd" value="<?php echo fpwas_esc($editRow['rst_rcvd']); ?>" size="3" required></td>
+        <td><input name="khz" value="<?php echo fpwas_esc($editRow['khz']); ?>" size="7" required></td>
+        <td><select name="mode"><?php foreach ($modes as $m): ?><option<?php echo $editRow['mode'] === $m ? ' selected' : ''; ?>><?php echo $m; ?></option><?php endforeach; ?></select></td>
+        <td><input name="name" value="<?php echo fpwas_esc($editRow['name']); ?>" size="8"></td>
+        <td><input name="spc" value="<?php echo fpwas_esc($editRow['spc']); ?>" size="2" required></td>
+        <td><input name="fp" value="<?php echo fpwas_esc($editRow['fp']); ?>" size="5"></td>
+        <td><input name="comment" value="<?php echo fpwas_esc($editRow['comment']); ?>" size="14"></td>
+        <td><input type="checkbox" name="confirmed" value="1"<?php echo (int)$editRow['confirmed'] ? ' checked' : ''; ?>></td>
+        <td><button type="submit" class="btn btn-small">Save</button> <a href="index.php">Cancel</a></td>
+      </tr>
+    </table>
+  </form>
+  <?php endif; ?>
+
+  <h3>Logbook</h3>
+  <form method="post" action="index.php" class="qso-form">
+    <input type="hidden" name="action" value="add">
+    <table class="log">
+      <tr><th>Call</th><th>Date</th><th>UTC</th><th>Sent RST</th><th>Rcvd RST</th><th>KHz</th><th>Mode</th><th>Name</th><th>SPC</th><th>FP#</th><th>Comment</th><th>Conf</th><th></th></tr>
+      <tr class="add-row">
+        <td><input name="callsign" size="8" placeholder="Call" required></td>
+        <td><input name="qso_date" type="date" value="<?php echo date('Y-m-d'); ?>" required></td>
+        <td><input name="utc" size="4" placeholder="0000" required></td>
+        <td><input name="rst_sent" size="3" placeholder="599" required></td>
+        <td><input name="rst_rcvd" size="3" placeholder="599" required></td>
+        <td><input name="khz" size="7" placeholder="7117" required></td>
+        <td><select name="mode"><?php foreach ($modes as $m): ?><option><?php echo $m; ?></option><?php endforeach; ?></select></td>
+        <td><input name="name" size="8" placeholder="Name"></td>
+        <td><input name="spc" size="2" placeholder="OH" required></td>
+        <td><input name="fp" size="5" placeholder="FP#"></td>
+        <td><input name="comment" size="14" placeholder="Comment"></td>
+        <td><input type="checkbox" name="confirmed" value="1"></td>
+        <td><button type="submit" class="btn btn-small">Add QSO</button></td>
+      </tr>
+    </table>
+  </form>
+  <table class="log">
+    <tr><th>Call</th><th>Date</th><th>UTC</th><th>Sent RST</th><th>Rcvd RST</th><th>KHz</th><th>Mode</th><th>Name</th><th>SPC</th><th>FP#</th><th>Comment</th><th>Conf</th><th>Edit / Delete</th></tr>
+      <?php foreach ($qsos as $q): ?>
+      <?php $counts = trim((string)$q['fp']) !== '' && fpwas_countable_spc($q['spc']); ?>
+      <?php $isJav = trim((string)$q['fp']) === ''; ?>
+      <tr class="<?php echo $counts ? 'counts' : 'nocount'; ?>">
+        <td><?php echo fpwas_esc($q['callsign']); ?></td>
+        <td><?php echo fpwas_esc($q['qso_date']); ?></td>
+        <td><?php echo fpwas_esc($q['utc']); ?></td>
+        <td><?php echo fpwas_esc($q['rst_sent']); ?></td>
+        <td><?php echo fpwas_esc($q['rst_rcvd']); ?></td>
+        <td><?php echo fpwas_esc($q['khz']); ?></td>
+        <td><?php echo fpwas_esc($q['mode']); ?></td>
+        <td><?php echo fpwas_esc($q['name']); ?></td>
+        <td><?php echo fpwas_esc($q['spc']); ?></td>
+        <td><?php echo $isJav ? '<span class="jav" title="Javelina - no FP number">Javelina</span>' : fpwas_esc($q['fp']); ?></td>
+        <td><?php echo fpwas_esc($q['comment']); ?><?php echo $isJav ? ' <span class="fine">(Javelina &mdash; logged, does not count)</span>' : ($counts ? '' : ' <span class="fine">(does not count: not a US state)</span>'); ?></td>
+        <td>
+          <form method="post" action="index.php" class="conf-form">
+            <input type="hidden" name="action" value="conf">
+            <input type="hidden" name="id" value="<?php echo (int)$q['id']; ?>">
+            <input type="checkbox" name="confirmed" value="1"<?php echo (int)$q['confirmed'] ? ' checked' : ''; ?> onchange="this.form.submit()">
+          </form>
+        </td>
+        <td>
+          <a class="btn btn-small" href="index.php?edit=<?php echo (int)$q['id']; ?>">Edit</a>
+          <form method="post" action="index.php" class="inline-form" onsubmit="return confirm('Delete this QSO?');">
+            <input type="hidden" name="action" value="delete">
+            <input type="hidden" name="id" value="<?php echo (int)$q['id']; ?>">
+            <button type="submit" class="btn btn-small btn-danger">Delete</button>
+          </form>
+        </td>
+      </tr>
+      <?php endforeach; ?>
+      <?php if (empty($qsos)): ?>
+      <tr><td colspan="13">No QSOs logged yet. Add your first one above, or import an ADIF file.</td></tr>
+      <?php endif; ?>
+  </table>
+</section>
+<?php endif; ?>
+<script src="assets/was.js"></script>
+</body>
+</html>
