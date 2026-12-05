@@ -751,7 +751,7 @@ $dxHolders = $pdo->query(
   <div>
     <h1>Flying Pigs International QRP Club</h1>
     <p class="tagline">Club station W8PIG &mdash; Worked All States Award &mdash; QRP only, members only</p>
-    <p class="credit">Artwork: Tess &mdash; K3TEA, FP-5173</p>
+    <p class="credit">Graphics: Tess &mdash; K3TEA, FP-5173</p>
   </div>
 </div>
 

@@ -1,6 +1,6 @@
 # Flying Pigs Worked All States (WAS) Award — PHP + SQLite
 
-Version 4 — Club station W8PIG, Flying Pigs International QRP Club
+Version 4.2 — Club station W8PIG, Flying Pigs International QRP Club
 
 ## What it is
 
@@ -55,7 +55,7 @@ from the site, and can download a standalone copy.
 
 - The banner shows the club's winged flying-pig artwork — the same picture used in the
   Flying Pigs CW Trainer game (`assets/flying-pig-farm.svg`). It is a flying pig, not
-  just a pig: all pigs need wings. Artwork by Tess — K3TEA, FP-5173, credited under
+  just a pig: all pigs need wings. Graphics by Tess — K3TEA, FP-5173, credited under
   the banner.
 
 ## Counting rules (club rules, as built in)
