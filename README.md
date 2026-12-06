@@ -1,6 +1,8 @@
 # Flying Pigs Worked All States (WAS) Award — PHP + SQLite
 
-Version 4.2 — Club station W8PIG, Flying Pigs International QRP Club
+Version 4.3 — Club station W8PIG, Flying Pigs International QRP Club
+
+**v4.3:** the roster database (fpqrp.sqlite3) is now opened with a plain path instead of a `mode=ro` URI. The `mode=ro` URI failed on the club's PHP 7.4 hosting with "unable to open database file" even though the file was readable and its folder was writable, so members who were only in the live roster (not in the members.csv snapshot) could not be found. Read-only is still enforced by `PRAGMA query_only`.
 
 ## What it is
 

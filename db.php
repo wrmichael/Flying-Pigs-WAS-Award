@@ -721,17 +721,18 @@ function fpwas_roster_db_check($path) {
     }
 }
 
-// Open an external SQLite roster file READ-ONLY. The URI
-// mode=ro means the file can never be written to (SQLite
-// refuses writes and will not create the file if it is
-// missing), and PRAGMA query_only is a second lock on the
-// same door. Only ever used for SELECTs of the five
-// membership columns - see fpwas_roster_lookup_external.
+// Open an external SQLite roster file READ-ONLY. Opened with a
+// plain path (no file: URI, no mode=ro): on the club's hosting
+// (PHP 7.4) the mode=ro URI fails with "unable to open database
+// file" (SQLITE_CANTOPEN) even though the file is readable and
+// its folder is writable, while a plain open works. Read-only is
+// enforced by PRAGMA query_only below, which makes SQLite refuse
+// every write. Callers already check the file exists and is
+// readable before calling this (fpwas_roster_db_path), so a
+// missing file is never created here. Only ever used for SELECTs
+// of the five membership columns - see fpwas_roster_lookup_external.
 function fpwas_roster_db_open_ro($path) {
-    // Percent-encode URI metacharacters in the path; the
-    // leading slash is kept so the URI stays absolute.
-    $uri = 'file:' . str_replace(array('%', '?', '#'), array('%25', '%3F', '%23'), $path) . '?mode=ro';
-    $ext = new PDO('sqlite:' . $uri);
+    $ext = new PDO('sqlite:' . $path);
     $ext->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     $ext->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
     $ext->exec('PRAGMA query_only = ON');
