@@ -270,6 +270,21 @@ table.log input, table.log select { padding: 4px; font-size: 14px; max-width: 10
 .subtab-panel { padding-top: 4px; }
 .subtab-panel[hidden] { display: none; }
 
+/* Year tabs at the top of the Yearly Awards tab (v4.7.2): one
+   tab per year with QSOs, plus the current year. These are
+   plain links (a full reload with ?tab=yearly&year=), not the
+   JS sub-tab buttons, so they are styled separately. */
+.year-tabs { display: flex; gap: 6px; margin: 12px 0 0; flex-wrap: wrap; }
+.year-tab-btn {
+  display: inline-block; padding: 7px 14px; font-size: 14px; cursor: pointer;
+  background: var(--tab-inactive-bg); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 8px; text-decoration: none;
+}
+.year-tab-btn.active {
+  background: var(--accent); color: var(--accent-ink); border-color: var(--accent);
+  font-weight: bold;
+}
+
 .theme-picker label { display: inline-block; font-size: 15px; }
 
 .state-grid {
@@ -328,6 +343,6 @@ table.log input, table.log select { padding: 4px; font-size: 14px; max-width: 10
 .import-form input[type="file"] { margin: 0 8px; }
 @media print {
   body { background: #fff; }
-  .banner, .btn, .no-print, .account-bar, .tabs, .subtabs { display: none !important; }
+  .banner, .btn, .no-print, .account-bar, .tabs, .subtabs, .year-tabs { display: none !important; }
   .panel { border: none; padding: 0; }
 }

@@ -499,7 +499,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         'applicant_name' => $me['name'], 'applied_at' => time(),
                     );
                     fpwas_notify_admins($pdo, $appRow, $year);
-                    header('Location: index.php?subtab=map&year=' . $year . '&notice=' . urlencode('Application submitted for WAS-' . $year . '. An admin will review it.'));
+                    header('Location: index.php?tab=yearly&year=' . $year . '&notice=' . urlencode('Application submitted for WAS-' . $year . '. An admin will review it.'));
                     exit;
                 }
             }
@@ -756,7 +756,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             'applicant_name' => $me['name'], 'applied_at' => time(),
                         );
                         fpwas_notify_admins_dx($pdo, $appRow, $level, $levelName, $year);
-                        header('Location: index.php?tab=dx&subtab=map&year=' . $year . '&notice=' . urlencode('DX application submitted for the ' . $levelName . ' level (' . $level . ' countries) in ' . $year . '. An admin will review it.'));
+                        header('Location: index.php?tab=yearly&year=' . $year . '&notice=' . urlencode('DX application submitted for the ' . $levelName . ' level (' . $level . ' countries) in ' . $year . '. An admin will review it.'));
                         exit;
                     }
                 }
@@ -779,7 +779,7 @@ if (!empty($_GET['notice'])) {
 // after an ADIF import, ?subtab=map after applying). An edit
 // link forces the logbook sub-tab, where the edit form is.
 $activeTab = 'was';
-if (isset($_GET['tab']) && in_array($_GET['tab'], array('was', 'dx'), true)) {
+if (isset($_GET['tab']) && in_array($_GET['tab'], array('was', 'dx', 'yearly'), true)) {
     $activeTab = $_GET['tab'];
 }
 if (!empty($_GET['dx_edit'])) {
@@ -964,8 +964,9 @@ if (isset($_GET['year']) && preg_match('/^\d{4}$/', (string)$_GET['year'])) {
     $y = (int)$_GET['year'];
     if ($y >= 2000 && $y <= $curYear) { $selYear = $y; $yearRequested = true; }
 }
-$yearOptions = array($curYear);
-$dxYearOptions = array($curYear);
+$yearTabYears = array($curYear);
+$yearSummary = array();
+$yearDxSummary = array();
 $wasQsoYears = array();
 $dxQsoYears = array();
 $yearQsoTotal = 0; $yearQsoNoSpc = 0;
@@ -1028,14 +1029,22 @@ if ($me) {
             $selYear = max($allQsoYears);
         }
     }
-    $yearOptions = $wasQsoYears;
-    if (!in_array($curYear, $yearOptions, true)) { $yearOptions[] = $curYear; }
-    if (!in_array($selYear, $yearOptions, true)) { $yearOptions[] = $selYear; }
-    rsort($yearOptions);
-    $dxYearOptions = $dxQsoYears;
-    if (!in_array($curYear, $dxYearOptions, true)) { $dxYearOptions[] = $curYear; }
-    if (!in_array($selYear, $dxYearOptions, true)) { $dxYearOptions[] = $selYear; }
-    rsort($dxYearOptions);
+    // v4.7.2: one year list for the Yearly tab - every year
+    // with QSOs in either log, plus the current year, newest
+    // first. The year tabs at the top of the Yearly tab are
+    // built from this list.
+    $yearTabYears = array_unique(array_merge($wasQsoYears, $dxQsoYears));
+    if (!in_array($curYear, $yearTabYears, true)) { $yearTabYears[] = $curYear; }
+    if (!in_array($selYear, $yearTabYears, true)) { $yearTabYears[] = $selYear; }
+    rsort($yearTabYears);
+    // Per-state / per-country summaries for the selected
+    // year, so the Yearly tab can draw its own maps: the US
+    // map lights up the states worked in that year, the
+    // world map the countries worked in that year. Same
+    // windows as the yearly counting (calendar year, no
+    // cutoff); the standard summaries keep the cutoff.
+    $yearSummary = fpwas_state_summary_in($pdo, $me['call'], $me['fpn'], $selYear . '-01-01', $selYear . '-12-31');
+    $yearDxSummary = fpwas_dx_summary_in($pdo, $me['call'], $me['fpn'], $selYear . '-01-01', $selYear . '-12-31');
     $yearWorked = fpwas_worked_states_year($pdo, $me['call'], $me['fpn'], $selYear);
     $stmt = $pdo->prepare("SELECT * FROM applications WHERE applicant_call = :c AND applicant_fpn = :f AND year = :y ORDER BY id DESC LIMIT 1");
     $stmt->execute(array(':c' => $me['call'], ':f' => $me['fpn'], ':y' => $selYear));
@@ -1275,6 +1284,7 @@ $yearConusHolders = $pdo->query(
 <div class="tabs" role="tablist">
   <button type="button" class="tab-btn<?php echo $activeTab === 'was' ? ' active' : ''; ?>" data-tab="tab-was" role="tab" aria-selected="<?php echo $activeTab === 'was' ? 'true' : 'false'; ?>">WAS Award</button>
   <button type="button" class="tab-btn<?php echo $activeTab === 'dx' ? ' active' : ''; ?>" data-tab="tab-dx" role="tab" aria-selected="<?php echo $activeTab === 'dx' ? 'true' : 'false'; ?>">DX Award</button>
+  <button type="button" class="tab-btn<?php echo $activeTab === 'yearly' ? ' active' : ''; ?>" data-tab="tab-yearly" role="tab" aria-selected="<?php echo $activeTab === 'yearly' ? 'true' : 'false'; ?>">Yearly Awards</button>
 </div>
 <section class="panel tab-panel" id="tab-was" role="tabpanel"<?php echo $activeTab === 'was' ? '' : ' hidden'; ?>>
   <h2>Worked All States logbook for <?php echo fpwas_esc($me['call']); ?></h2>
@@ -1331,7 +1341,7 @@ $yearConusHolders = $pdo->query(
   <?php endif; ?>
 
   <h3>Logbook</h3>
-  <p class="fine">Only QSOs dated <strong>8 December 2026 or later</strong> count toward the award &mdash; the program launched on that date. Older QSOs stay in your logbook but do not count, and are shown muted. A QSO dated in an earlier year can still count toward that year's yearly award (WAS-2025, WAS-2026, &hellip;) &mdash; see the Map &amp; Summary tab.</p>
+  <p class="fine">Only QSOs dated <strong>8 December 2026 or later</strong> count toward the award &mdash; the program launched on that date. Older QSOs stay in your logbook but do not count, and are shown muted. A QSO dated in an earlier year can still count toward that year's yearly award (WAS-2025, WAS-2026, &hellip;) &mdash; see the Yearly Awards tab.</p>
   <form method="post" action="index.php" class="qso-form">
     <input type="hidden" name="action" value="add">
     <table class="log">
@@ -1410,7 +1420,7 @@ $yearConusHolders = $pdo->query(
   <div class="subtab-panel" id="subtab-was-map" data-subtab="map" role="tabpanel"<?php echo $activeSubtab === 'map' ? '' : ' hidden'; ?>>
 
   <h3>Your progress</h3>
-  <p class="fine">Only QSOs dated <strong>8 December 2026 or later</strong> count toward this award &mdash; the program launched on that date. Older QSOs are in your logbook but do not count here. They can still count toward a yearly award below.</p>
+  <p class="fine">Only QSOs dated <strong>8 December 2026 or later</strong> count toward this award &mdash; the program launched on that date. Older QSOs are in your logbook but do not count here. They can still count toward a yearly award &mdash; see the Yearly Awards tab.</p>
   <p class="summary-line">
     <strong><?php echo $workedCount; ?></strong> states worked &nbsp;&middot;&nbsp;
     <strong><?php echo $fpWorkedCount; ?></strong> of those with an FP# &nbsp;&middot;&nbsp;
@@ -1536,135 +1546,6 @@ $yearConusHolders = $pdo->query(
     </table>
   <?php endif; ?>
 
-  <h3>Yearly WAS &mdash; WAS-<?php echo $selYear; ?></h3>
-  <p>Work all 50 states with QSOs dated within one calendar year. A yearly award counts only QSOs from that year &mdash; the 8 December 2026 cutoff does <strong>not</strong> apply here, so a QSO from March 2026 counts for WAS-2026. One QSO can count toward several awards at once: the same contact can count for the standard award and for its year's award.</p>
-  <?php if ($myYearApp): ?>
-    <?php if ($myYearApp['status'] === 'pending'): ?>
-      <div class="notice box"><p><strong>Application for WAS-<?php echo $selYear; ?> pending.</strong> You applied on <?php echo date('Y-m-d', (int)$myYearApp['applied_at']); ?>. An admin is reviewing your <?php echo $selYear; ?> log.</p></div>
-    <?php elseif ($myYearApp['status'] === 'approved'): ?>
-      <div class="notice box"><p><strong>WAS-<?php echo $selYear; ?> approved!</strong> Certificate <?php echo fpwas_esc($myYearApp['cert_number']); ?>, approved by <?php echo fpwas_esc($myYearApp['approved_by']); ?> on <?php echo date('Y-m-d', (int)$myYearApp['approved_at']); ?>.
-      <a class="btn" href="certificate.php?id=<?php echo (int)$myYearApp['id']; ?>&amp;type=yearly">Collect your certificate</a>
-      <?php if (!empty($myYearGpAwards)): ?>
-        <?php foreach ($myYearGpAwards as $gp): ?>
-        <br><strong>Golden Pig <?php echo $selYear; ?> earned too!</strong> Certificate <?php echo fpwas_esc($gp['cert_number']); ?> &mdash; all 50 states in <?php echo $selYear; ?> worked with Flying Pig members.
-        <a class="btn" href="certificate.php?type=special&amp;id=<?php echo (int)$gp['id']; ?>">Collect your Golden Pig <?php echo $selYear; ?> certificate</a>
-        <?php endforeach; ?>
-      <?php endif; ?></p></div>
-    <?php elseif ($myYearApp['status'] === 'rejected'): ?>
-      <div class="error box"><p><strong>Application for WAS-<?php echo $selYear; ?> not approved.</strong> <?php echo fpwas_esc($myYearApp['reject_reason']); ?> Fix your log and apply again once all 50 states are worked in <?php echo $selYear; ?>.</p></div>
-    <?php endif; ?>
-  <?php endif; ?>
-  <form method="get" action="index.php" class="inline-form">
-    <input type="hidden" name="subtab" value="map">
-    <label>Year
-    <select name="year">
-      <?php foreach ($yearOptions as $yo): ?><option value="<?php echo $yo; ?>"<?php echo $yo === $selYear ? ' selected' : ''; ?>><?php echo $yo; ?></option><?php endforeach; ?>
-    </select></label>
-    <button type="submit" class="btn btn-small">Show year</button>
-  </form>
-  <?php if ($yearQsoTotal === 0): ?>
-    <div class="notice box"><p><strong>No QSOs logged in <?php echo $selYear; ?> yet.</strong><?php if (!empty($wasQsoYears)): ?> Your QSOs are from <?php echo fpwas_esc(implode(', ', $wasQsoYears)); ?> &mdash; pick one of those years to see that year's progress.<?php else: ?> Log some QSOs to start working toward WAS-<?php echo $selYear; ?>.<?php endif; ?></p></div>
-  <?php elseif ($yearQsoNoSpc > 0): ?>
-    <div class="notice box"><p><strong><?php echo $yearQsoNoSpc; ?> of your <?php echo $yearQsoTotal; ?> QSOs in <?php echo $selYear; ?> have no usable state</strong> and cannot count toward any award. Re-import them with STATE, or enable the QRZ lookup so the state is filled in automatically.</p></div>
-  <?php endif; ?>
-  <?php
-    $yearWorkedCount = count($yearWorked);
-    $yearNeeded = array();
-    foreach ($states as $code => $name) { if (!isset($yearWorked[$code])) { $yearNeeded[] = $code; } }
-    $yearFpCount = fpwas_count_with_fp($yearWorked);
-    $yearAllFp = fpwas_all_have_fp($yearWorked);
-  ?>
-  <p class="summary-line"><strong>WAS-<?php echo $selYear; ?>: <?php echo $yearWorkedCount; ?> / 50 states</strong> &nbsp;&middot;&nbsp; <strong><?php echo $yearFpCount; ?></strong> of those with an FP#.</p>
-  <p class="summary-line"><span class="conus-badge"><?php echo fpwas_uncle_sam_pig_svg('conus-badge-svg'); ?></span> <strong>CONUS-<?php echo $selYear; ?>: <?php echo $conusWorkedYearCount; ?> / 48 states</strong> &nbsp;&middot;&nbsp; the 48 contiguous states worked in <?php echo $selYear; ?>.</p>
-  <?php if (!empty($conusNeededYear)): ?>
-    <p>Still needed for CONUS-<?php echo $selYear; ?>: <strong><?php echo fpwas_esc(implode(', ', $conusNeededYear)); ?></strong></p>
-  <?php else: ?>
-    <p><strong>All 48 CONUS states worked in <?php echo $selYear; ?>!</strong></p>
-  <?php endif; ?>
-  <?php if ($myYearConus): ?>
-    <div class="notice box"><p><strong>&#9733; Worked All CONUS <?php echo $selYear; ?> earned!</strong> Certificate <?php echo fpwas_esc($myYearConus['cert_number']); ?>, awarded <?php echo date('Y-m-d', (int)$myYearConus['awarded_at']); ?>.
-    <a class="btn" href="certificate.php?type=conus&amp;id=<?php echo (int)$myYearConus['id']; ?>">Collect your CONUS <?php echo $selYear; ?> certificate</a></p></div>
-  <?php endif; ?>
-  <?php if (!empty($yearNeeded)): ?>
-    <p>Still needed in <?php echo $selYear; ?>: <strong><?php echo fpwas_esc(implode(', ', $yearNeeded)); ?></strong></p>
-  <?php else: ?>
-    <p><strong>All 50 states worked in <?php echo $selYear; ?>!</strong> Apply for the WAS-<?php echo $selYear; ?> award below.</p>
-  <?php endif; ?>
-  <?php if (!empty($yearWorked)): ?>
-    <p>States worked in <?php echo $selYear; ?>:</p>
-    <ul>
-      <?php foreach ($yearWorked as $code => $q): ?>
-      <li><strong><?php echo $code; ?></strong> &mdash; <?php echo fpwas_esc($q['callsign']); ?>, <?php echo fpwas_esc($q['qso_date']); ?> <?php echo fpwas_esc($q['mode']); ?><?php echo (int)$q['confirmed'] ? ' &#10003;' : ''; ?><?php echo trim((string)$q['fp']) !== '' ? '' : ' (no FP# yet)'; ?></li>
-      <?php endforeach; ?>
-    </ul>
-  <?php endif; ?>
-  <?php if ($yearAllFp && $yearWorkedCount >= 50): ?>
-    <div class="notice box"><p><strong>&#9733; You qualify for the Golden Pig <?php echo $selYear; ?>!</strong> All 50 states in <?php echo $selYear; ?> were worked with Flying Pig members. When an admin approves your WAS-<?php echo $selYear; ?> application, the Golden Pig <?php echo $selYear; ?> certificate is issued with it.</p></div>
-  <?php elseif ($yearWorkedCount >= 50): ?>
-    <p><strong>You qualify for the WAS-<?php echo $selYear; ?> award.</strong> Work an FP member in the states without one to also earn the Golden Pig <?php echo $selYear; ?>.</p>
-  <?php endif; ?>
-  <?php if ($yearWorkedCount >= 50 && (!$myYearApp || $myYearApp['status'] === 'rejected')): ?>
-    <form method="post" action="index.php" onsubmit="return confirm('Apply for the Worked All States Award <?php echo $selYear; ?> with your <?php echo $selYear; ?> log?');">
-      <input type="hidden" name="action" value="apply_year">
-      <input type="hidden" name="year" value="<?php echo $selYear; ?>">
-      <button type="submit" class="btn btn-big">Apply for the Worked All States Award <?php echo $selYear; ?></button>
-    </form>
-    <?php if ($yearAllFp): ?>
-      <p class="fine">All 50 states in <?php echo $selYear; ?> were worked with FP members, so the Golden Pig <?php echo $selYear; ?> certificate is issued with your award when it is approved.</p>
-    <?php endif; ?>
-  <?php elseif ($yearWorkedCount >= 50 && $myYearApp && $myYearApp['status'] === 'pending'): ?>
-    <p>All 50 states worked in <?php echo $selYear; ?> &mdash; application pending.</p>
-  <?php endif; ?>
-  <h3>Yearly WAS holders</h3>
-  <?php if (empty($yearHolders)): ?>
-    <p>No yearly WAS certificates issued yet.</p>
-  <?php else: ?>
-    <table class="holders">
-      <tr><th>Certificate</th><th>Callsign</th><th>Name</th><th>Date issued</th></tr>
-      <?php foreach ($yearHolders as $h): ?>
-      <tr>
-        <td><?php echo fpwas_esc($h['cert_number']); ?></td>
-        <td><?php echo fpwas_esc($h['applicant_call']); ?></td>
-        <td><?php echo fpwas_esc($h['applicant_name']); ?></td>
-        <td><?php echo $h['approved_at'] ? date('Y-m-d', (int)$h['approved_at']) : ''; ?></td>
-      </tr>
-      <?php endforeach; ?>
-    </table>
-  <?php endif; ?>
-  <h3>Yearly Golden Pig holders</h3>
-  <p class="fine">The yearly Golden Pig goes to a member who works all 50 states in one calendar year with Flying Pig members only. It is issued with that year's Worked All States certificate.</p>
-  <?php if (empty($yearGpHolders)): ?>
-    <p>No yearly Golden Pig certificates issued yet.</p>
-  <?php else: ?>
-    <table class="holders">
-      <tr><th>Certificate</th><th>Callsign</th><th>Name</th><th>Date issued</th></tr>
-      <?php foreach ($yearGpHolders as $h): ?>
-      <tr>
-        <td><?php echo fpwas_esc($h['cert_number']); ?></td>
-        <td><?php echo fpwas_esc($h['applicant_call']); ?></td>
-        <td><?php echo fpwas_esc($h['applicant_name']); ?></td>
-        <td><?php echo $h['approved_at'] ? date('Y-m-d', (int)$h['approved_at']) : ''; ?></td>
-      </tr>
-      <?php endforeach; ?>
-    </table>
-  <?php endif; ?>
-  <h3>Yearly CONUS holders</h3>
-  <p class="fine">The yearly CONUS goes to a member who works all 48 contiguous states in one calendar year. It is issued automatically at 48/48.</p>
-  <?php if (empty($yearConusHolders)): ?>
-    <p>No yearly CONUS certificates issued yet.</p>
-  <?php else: ?>
-    <table class="holders">
-      <tr><th>Certificate</th><th>Callsign</th><th>Name</th><th>Date issued</th></tr>
-      <?php foreach ($yearConusHolders as $h): ?>
-      <tr>
-        <td><?php echo fpwas_esc($h['cert_number']); ?></td>
-        <td><?php echo fpwas_esc($h['applicant_call']); ?></td>
-        <td><?php echo fpwas_esc($h['applicant_name']); ?></td>
-        <td><?php echo $h['awarded_at'] ? date('Y-m-d', (int)$h['awarded_at']) : ''; ?></td>
-      </tr>
-      <?php endforeach; ?>
-    </table>
-  <?php endif; ?>
   </div>
   <div class="subtab-panel" id="subtab-was-adif" data-subtab="adif" role="tabpanel"<?php echo $activeSubtab === 'adif' ? '' : ' hidden'; ?>>
 
@@ -1788,7 +1669,7 @@ $yearConusHolders = $pdo->query(
   <?php endif; ?>
 
   <h3>DX logbook</h3>
-  <p class="fine">Only QSOs dated <strong>8 December 2026 or later</strong> count toward the award &mdash; the program launched on that date. Older QSOs stay in your logbook but do not count, and are shown muted. A QSO dated in an earlier year can still count toward that year's yearly DX award (DX-2025, DX-2026, &hellip;) &mdash; see the Map tab.</p>
+  <p class="fine">Only QSOs dated <strong>8 December 2026 or later</strong> count toward the award &mdash; the program launched on that date. Older QSOs stay in your logbook but do not count, and are shown muted. A QSO dated in an earlier year can still count toward that year's yearly DX award (DX-2025, DX-2026, &hellip;) &mdash; see the Yearly Awards tab.</p>
   <form method="post" action="index.php" class="qso-form">
     <input type="hidden" name="action" value="dx_add">
     <table class="log">
@@ -1864,7 +1745,7 @@ $yearConusHolders = $pdo->query(
   <div class="subtab-panel" id="subtab-dx-map" data-subtab="map" role="tabpanel"<?php echo $activeSubtab === 'map' ? '' : ' hidden'; ?>>
 
   <h3>Your DX progress</h3>
-  <p class="fine">Only QSOs dated <strong>8 December 2026 or later</strong> count toward this award &mdash; the program launched on that date. Older QSOs are in your logbook but do not count here. They can still count toward a yearly DX award below.</p>
+  <p class="fine">Only QSOs dated <strong>8 December 2026 or later</strong> count toward this award &mdash; the program launched on that date. Older QSOs are in your logbook but do not count here. They can still count toward a yearly DX award &mdash; see the Yearly Awards tab.</p>
   <p class="summary-line">
     <strong><?php echo $dxCount; ?></strong> countries worked &nbsp;&middot;&nbsp;
     <strong><?php echo $dxFpCount; ?></strong> of those with an FP# &nbsp;&middot;&nbsp;
@@ -1955,6 +1836,196 @@ $yearConusHolders = $pdo->query(
     </table>
   <?php endif; ?>
 
+  </div>
+  <div class="subtab-panel" id="subtab-dx-adif" data-subtab="adif" role="tabpanel"<?php echo $activeSubtab === 'adif' ? '' : ' hidden'; ?>>
+
+  <h3>Import DX ADIF</h3>
+  <p>Log DX elsewhere? Upload an .adi file from your logger (up to 2 MB, 5000 QSOs per import). CALL, date, time, RSTs, band (or frequency), mode, name, COUNTRY (or DXCC) and comment are imported. The band is required &mdash; a record with a BAND field uses it, otherwise the band is worked out from FREQ, and a record with neither is skipped. The exact frequency is optional. A QSO already in your DX log (same call, date and UTC) is skipped as a duplicate. Records that fail the same checks as a manual entry are skipped and listed. If a record has no FP number it is still imported and it counts &mdash; edit it afterwards to add the FP# so it also counts toward Sky Dancers. If a record has no COUNTRY, the country is looked up on QRZ when QRZ is set up (the lookup checks an internal cache first, and a country the file gives is never looked up). This import touches only your DX log, never the WAS log.</p>
+  <form method="post" action="index.php" enctype="multipart/form-data" class="import-form">
+    <input type="hidden" name="action" value="dx_import_adif">
+    <label>ADIF file (.adi) <input name="adif" type="file" accept=".adi" required></label>
+    <button type="submit" class="btn">Import DX ADIF</button>
+  </form>
+
+  <?php if ($dxImportResult): ?>
+    <div class="notice box">
+      <p><strong>DX ADIF import:</strong>
+      <?php echo (int)count($dxImportResult['imported']); ?> imported,
+      <?php echo (int)count($dxImportResult['duplicates']); ?> duplicates skipped,
+      <?php echo (int)count($dxImportResult['invalid']); ?> invalid skipped,
+      <?php echo (int)count($dxImportResult['missing_fp']); ?> imported without an FP number.
+      <?php if (!empty($dxImportResult['qrz_filled'])): ?> <?php echo (int)$dxImportResult['qrz_filled']; ?> countries filled in from QRZ.<?php endif; ?>
+      <?php if (!empty($dxImportResult['before_cutoff'])): ?> <?php echo (int)$dxImportResult['before_cutoff']; ?> imported QSO(s) are dated before 8 December 2026 and do not count toward the award.<?php endif; ?>
+      <?php if ($dxImportResult['error'] !== ''): ?> <?php echo fpwas_esc($dxImportResult['error']); ?><?php endif; ?>
+      </p>
+      <?php if (!empty($dxImportResult['duplicates'])): ?>
+        <p class="fine">Duplicates (already in your DX log): <?php echo fpwas_esc(implode(', ', $dxImportResult['duplicates'])); ?></p>
+      <?php endif; ?>
+      <?php if (!empty($dxImportResult['invalid'])): ?>
+        <p class="fine">Not imported:</p>
+        <ul class="fine">
+          <?php foreach ($dxImportResult['invalid'] as $inv): ?>
+          <li><?php echo fpwas_esc($inv['call']); ?> &mdash; <?php echo fpwas_esc($inv['reason']); ?></li>
+          <?php endforeach; ?>
+        </ul>
+      <?php endif; ?>
+      <?php if (!empty($dxImportResult['missing_fp'])): ?>
+        <p><strong>Imported without an FP number</strong> &mdash; click Edit to add the FP#:</p>
+        <ul>
+          <?php foreach ($dxImportResult['missing_fp'] as $mf): ?>
+          <li><?php echo fpwas_esc($mf['call']); ?>, <?php echo fpwas_esc($mf['date']); ?>, <?php echo fpwas_esc($mf['country']); ?> &mdash; <a href="index.php?tab=dx&amp;dx_edit=<?php echo (int)$mf['id']; ?>">Edit</a></li>
+          <?php endforeach; ?>
+        </ul>
+      <?php endif; ?>
+    </div>
+  <?php endif; ?>
+
+  <h3>Export DX ADIF</h3>
+  <p>Download your whole DX log as an .adi file, for your own logger or a backup. BAND is written, and FREQ when a frequency was logged. COUNTRY is written, the FP number is written into COMMENT as "FP#-1234" (so it round-trips through the DX import), and the Conf box is written as QSL_RCVD (Y/N). This export touches only your DX log.</p>
+  <p><a class="btn" href="index.php?action=export_dx_adif">Export DX ADIF</a></p>
+  </div>
+</section>
+<section class="panel tab-panel" id="tab-yearly" role="tabpanel"<?php echo $activeTab === 'yearly' ? '' : ' hidden'; ?>>
+  <h2>Yearly Awards for <?php echo fpwas_esc($me['call']); ?> &mdash; <?php echo $selYear; ?></h2>
+  <p>Work all 50 states, or reach a DX level, with QSOs dated within one calendar year. A yearly award counts only QSOs from that year &mdash; the 8 December 2026 cutoff does <strong>not</strong> apply here, so a QSO from March 2026 counts for WAS-2026. One QSO can count toward several awards at once: the same contact can count for the standard award and for its year's award. The yearly awards share your WAS and DX logbooks &mdash; nothing is logged twice.</p>
+  <div class="year-tabs" role="tablist" aria-label="Year">
+    <?php foreach ($yearTabYears as $yt): ?>
+    <a class="year-tab-btn<?php echo $yt === $selYear ? ' active' : ''; ?>" href="index.php?tab=yearly&amp;year=<?php echo $yt; ?>" role="tab" aria-selected="<?php echo $yt === $selYear ? 'true' : 'false'; ?>"><?php echo $yt; ?></a>
+    <?php endforeach; ?>
+  </div>
+
+  <h3>Yearly WAS &mdash; WAS-<?php echo $selYear; ?></h3>
+  <p>Work all 50 states with QSOs dated within one calendar year. A yearly award counts only QSOs from that year &mdash; the 8 December 2026 cutoff does <strong>not</strong> apply here, so a QSO from March 2026 counts for WAS-2026. One QSO can count toward several awards at once: the same contact can count for the standard award and for its year's award.</p>
+  <?php if ($myYearApp): ?>
+    <?php if ($myYearApp['status'] === 'pending'): ?>
+      <div class="notice box"><p><strong>Application for WAS-<?php echo $selYear; ?> pending.</strong> You applied on <?php echo date('Y-m-d', (int)$myYearApp['applied_at']); ?>. An admin is reviewing your <?php echo $selYear; ?> log.</p></div>
+    <?php elseif ($myYearApp['status'] === 'approved'): ?>
+      <div class="notice box"><p><strong>WAS-<?php echo $selYear; ?> approved!</strong> Certificate <?php echo fpwas_esc($myYearApp['cert_number']); ?>, approved by <?php echo fpwas_esc($myYearApp['approved_by']); ?> on <?php echo date('Y-m-d', (int)$myYearApp['approved_at']); ?>.
+      <a class="btn" href="certificate.php?id=<?php echo (int)$myYearApp['id']; ?>&amp;type=yearly">Collect your certificate</a>
+      <?php if (!empty($myYearGpAwards)): ?>
+        <?php foreach ($myYearGpAwards as $gp): ?>
+        <br><strong>Golden Pig <?php echo $selYear; ?> earned too!</strong> Certificate <?php echo fpwas_esc($gp['cert_number']); ?> &mdash; all 50 states in <?php echo $selYear; ?> worked with Flying Pig members.
+        <a class="btn" href="certificate.php?type=special&amp;id=<?php echo (int)$gp['id']; ?>">Collect your Golden Pig <?php echo $selYear; ?> certificate</a>
+        <?php endforeach; ?>
+      <?php endif; ?></p></div>
+    <?php elseif ($myYearApp['status'] === 'rejected'): ?>
+      <div class="error box"><p><strong>Application for WAS-<?php echo $selYear; ?> not approved.</strong> <?php echo fpwas_esc($myYearApp['reject_reason']); ?> Fix your log and apply again once all 50 states are worked in <?php echo $selYear; ?>.</p></div>
+    <?php endif; ?>
+  <?php endif; ?>
+  <?php if ($yearQsoTotal === 0): ?>
+    <div class="notice box"><p><strong>No QSOs logged in <?php echo $selYear; ?> yet.</strong><?php if (!empty($wasQsoYears)): ?> Your QSOs are from <?php echo fpwas_esc(implode(', ', $wasQsoYears)); ?> &mdash; pick one of those years to see that year's progress.<?php else: ?> Log some QSOs to start working toward WAS-<?php echo $selYear; ?>.<?php endif; ?></p></div>
+  <?php elseif ($yearQsoNoSpc > 0): ?>
+    <div class="notice box"><p><strong><?php echo $yearQsoNoSpc; ?> of your <?php echo $yearQsoTotal; ?> QSOs in <?php echo $selYear; ?> have no usable state</strong> and cannot count toward any award. Re-import them with STATE, or enable the QRZ lookup so the state is filled in automatically.</p></div>
+  <?php endif; ?>
+  <?php
+    $yearWorkedCount = count($yearWorked);
+    $yearNeeded = array();
+    foreach ($states as $code => $name) { if (!isset($yearWorked[$code])) { $yearNeeded[] = $code; } }
+    $yearFpCount = fpwas_count_with_fp($yearWorked);
+    $yearAllFp = fpwas_all_have_fp($yearWorked);
+  ?>
+  <p class="summary-line"><strong>WAS-<?php echo $selYear; ?>: <?php echo $yearWorkedCount; ?> / 50 states</strong> &nbsp;&middot;&nbsp; <strong><?php echo $yearFpCount; ?></strong> of those with an FP#.</p>
+  <p class="summary-line"><span class="conus-badge"><?php echo fpwas_uncle_sam_pig_svg('conus-badge-svg'); ?></span> <strong>CONUS-<?php echo $selYear; ?>: <?php echo $conusWorkedYearCount; ?> / 48 states</strong> &nbsp;&middot;&nbsp; the 48 contiguous states worked in <?php echo $selYear; ?>.</p>
+  <?php if (!empty($conusNeededYear)): ?>
+    <p>Still needed for CONUS-<?php echo $selYear; ?>: <strong><?php echo fpwas_esc(implode(', ', $conusNeededYear)); ?></strong></p>
+  <?php else: ?>
+    <p><strong>All 48 CONUS states worked in <?php echo $selYear; ?>!</strong></p>
+  <?php endif; ?>
+  <?php if ($myYearConus): ?>
+    <div class="notice box"><p><strong>&#9733; Worked All CONUS <?php echo $selYear; ?> earned!</strong> Certificate <?php echo fpwas_esc($myYearConus['cert_number']); ?>, awarded <?php echo date('Y-m-d', (int)$myYearConus['awarded_at']); ?>.
+    <a class="btn" href="certificate.php?type=conus&amp;id=<?php echo (int)$myYearConus['id']; ?>">Collect your CONUS <?php echo $selYear; ?> certificate</a></p></div>
+  <?php endif; ?>
+  <?php if (!empty($yearNeeded)): ?>
+    <p>Still needed in <?php echo $selYear; ?>: <strong><?php echo fpwas_esc(implode(', ', $yearNeeded)); ?></strong></p>
+  <?php else: ?>
+    <p><strong>All 50 states worked in <?php echo $selYear; ?>!</strong> Apply for the WAS-<?php echo $selYear; ?> award below.</p>
+  <?php endif; ?>
+  <div class="map-wrap">
+    <?php echo fpwas_us_map_svg($yearSummary); ?>
+    <div class="map-legend">
+      <span class="legend-swatch st-confirmed"></span> Worked + confirmed
+      <span class="legend-swatch st-worked"></span> Worked, not confirmed
+      <span class="legend-swatch st-javelina"></span> Worked, no FP# yet
+      <span class="legend-swatch st-missing"></span> Not worked yet
+      <span class="fine">DC counts as Maryland. States worked in <?php echo $selYear; ?> only.</span>
+    </div>
+  </div>
+  <?php if (!empty($yearWorked)): ?>
+    <p>States worked in <?php echo $selYear; ?>:</p>
+    <ul>
+      <?php foreach ($yearWorked as $code => $q): ?>
+      <li><strong><?php echo $code; ?></strong> &mdash; <?php echo fpwas_esc($q['callsign']); ?>, <?php echo fpwas_esc($q['qso_date']); ?> <?php echo fpwas_esc($q['mode']); ?><?php echo (int)$q['confirmed'] ? ' &#10003;' : ''; ?><?php echo trim((string)$q['fp']) !== '' ? '' : ' (no FP# yet)'; ?></li>
+      <?php endforeach; ?>
+    </ul>
+  <?php endif; ?>
+  <?php if ($yearAllFp && $yearWorkedCount >= 50): ?>
+    <div class="notice box"><p><strong>&#9733; You qualify for the Golden Pig <?php echo $selYear; ?>!</strong> All 50 states in <?php echo $selYear; ?> were worked with Flying Pig members. When an admin approves your WAS-<?php echo $selYear; ?> application, the Golden Pig <?php echo $selYear; ?> certificate is issued with it.</p></div>
+  <?php elseif ($yearWorkedCount >= 50): ?>
+    <p><strong>You qualify for the WAS-<?php echo $selYear; ?> award.</strong> Work an FP member in the states without one to also earn the Golden Pig <?php echo $selYear; ?>.</p>
+  <?php endif; ?>
+  <?php if ($yearWorkedCount >= 50 && (!$myYearApp || $myYearApp['status'] === 'rejected')): ?>
+    <form method="post" action="index.php" onsubmit="return confirm('Apply for the Worked All States Award <?php echo $selYear; ?> with your <?php echo $selYear; ?> log?');">
+      <input type="hidden" name="action" value="apply_year">
+      <input type="hidden" name="year" value="<?php echo $selYear; ?>">
+      <button type="submit" class="btn btn-big">Apply for the Worked All States Award <?php echo $selYear; ?></button>
+    </form>
+    <?php if ($yearAllFp): ?>
+      <p class="fine">All 50 states in <?php echo $selYear; ?> were worked with FP members, so the Golden Pig <?php echo $selYear; ?> certificate is issued with your award when it is approved.</p>
+    <?php endif; ?>
+  <?php elseif ($yearWorkedCount >= 50 && $myYearApp && $myYearApp['status'] === 'pending'): ?>
+    <p>All 50 states worked in <?php echo $selYear; ?> &mdash; application pending.</p>
+  <?php endif; ?>
+  <h3>Yearly WAS holders</h3>
+  <?php if (empty($yearHolders)): ?>
+    <p>No yearly WAS certificates issued yet.</p>
+  <?php else: ?>
+    <table class="holders">
+      <tr><th>Certificate</th><th>Callsign</th><th>Name</th><th>Date issued</th></tr>
+      <?php foreach ($yearHolders as $h): ?>
+      <tr>
+        <td><?php echo fpwas_esc($h['cert_number']); ?></td>
+        <td><?php echo fpwas_esc($h['applicant_call']); ?></td>
+        <td><?php echo fpwas_esc($h['applicant_name']); ?></td>
+        <td><?php echo $h['approved_at'] ? date('Y-m-d', (int)$h['approved_at']) : ''; ?></td>
+      </tr>
+      <?php endforeach; ?>
+    </table>
+  <?php endif; ?>
+  <h3>Yearly Golden Pig holders</h3>
+  <p class="fine">The yearly Golden Pig goes to a member who works all 50 states in one calendar year with Flying Pig members only. It is issued with that year's Worked All States certificate.</p>
+  <?php if (empty($yearGpHolders)): ?>
+    <p>No yearly Golden Pig certificates issued yet.</p>
+  <?php else: ?>
+    <table class="holders">
+      <tr><th>Certificate</th><th>Callsign</th><th>Name</th><th>Date issued</th></tr>
+      <?php foreach ($yearGpHolders as $h): ?>
+      <tr>
+        <td><?php echo fpwas_esc($h['cert_number']); ?></td>
+        <td><?php echo fpwas_esc($h['applicant_call']); ?></td>
+        <td><?php echo fpwas_esc($h['applicant_name']); ?></td>
+        <td><?php echo $h['approved_at'] ? date('Y-m-d', (int)$h['approved_at']) : ''; ?></td>
+      </tr>
+      <?php endforeach; ?>
+    </table>
+  <?php endif; ?>
+  <h3>Yearly CONUS holders</h3>
+  <p class="fine">The yearly CONUS goes to a member who works all 48 contiguous states in one calendar year. It is issued automatically at 48/48.</p>
+  <?php if (empty($yearConusHolders)): ?>
+    <p>No yearly CONUS certificates issued yet.</p>
+  <?php else: ?>
+    <table class="holders">
+      <tr><th>Certificate</th><th>Callsign</th><th>Name</th><th>Date issued</th></tr>
+      <?php foreach ($yearConusHolders as $h): ?>
+      <tr>
+        <td><?php echo fpwas_esc($h['cert_number']); ?></td>
+        <td><?php echo fpwas_esc($h['applicant_call']); ?></td>
+        <td><?php echo fpwas_esc($h['applicant_name']); ?></td>
+        <td><?php echo $h['awarded_at'] ? date('Y-m-d', (int)$h['awarded_at']) : ''; ?></td>
+      </tr>
+      <?php endforeach; ?>
+    </table>
+  <?php endif; ?>
+
   <h3>Yearly DX &mdash; DX-<?php echo $selYear; ?></h3>
   <p>Work distinct countries outside the United States and Canada with DX QSOs dated within one calendar year, and apply for that year's DX levels in turn. A yearly DX award counts only QSOs from that year &mdash; the 8 December 2026 cutoff does <strong>not</strong> apply here. One QSO can count toward several awards at once.</p>
   <?php if ($myYearDxApp): ?>
@@ -1973,15 +2044,6 @@ $yearConusHolders = $pdo->query(
       <div class="error box"><p><strong>DX application for <?php echo $selYear; ?> not approved.</strong> <?php echo fpwas_esc($myYearDxApp['reject_reason']); ?> Fix your DX log and apply again once the level is reached in <?php echo $selYear; ?>.</p></div>
     <?php endif; ?>
   <?php endif; ?>
-  <form method="get" action="index.php" class="inline-form">
-    <input type="hidden" name="tab" value="dx">
-    <input type="hidden" name="subtab" value="map">
-    <label>Year
-    <select name="year">
-      <?php foreach ($dxYearOptions as $yo): ?><option value="<?php echo $yo; ?>"<?php echo $yo === $selYear ? ' selected' : ''; ?>><?php echo $yo; ?></option><?php endforeach; ?>
-    </select></label>
-    <button type="submit" class="btn btn-small">Show year</button>
-  </form>
   <?php if ($yearDxQsoTotal === 0): ?>
     <div class="notice box"><p><strong>No DX QSOs logged in <?php echo $selYear; ?> yet.</strong><?php if (!empty($dxQsoYears)): ?> Your DX QSOs are from <?php echo fpwas_esc(implode(', ', $dxQsoYears)); ?> &mdash; pick one of those years to see that year's progress.<?php else: ?> Log some DX QSOs to start working toward DX-<?php echo $selYear; ?>.<?php endif; ?></p></div>
   <?php elseif ($yearDxQsoNoCountry > 0): ?>
@@ -2004,6 +2066,16 @@ $yearConusHolders = $pdo->query(
   <?php elseif ($dxNextLevelYear === null && $dxYearCount > 0): ?>
     <p><strong>All DX levels earned in <?php echo $selYear; ?>!</strong> You have worked <?php echo $dxYearCount; ?> countries in <?php echo $selYear; ?>.</p>
   <?php endif; ?>
+  <div class="map-wrap">
+    <?php echo fpwas_world_map_svg($yearDxSummary); ?>
+    <div class="map-legend">
+      <span class="legend-swatch st-confirmed"></span> Worked + confirmed
+      <span class="legend-swatch st-worked"></span> Worked, not confirmed
+      <span class="legend-swatch st-javelina"></span> Worked, no FP# yet
+      <span class="legend-swatch st-missing"></span> Not worked yet
+      <span class="fine">A few very small countries are too small to draw at this scale, so they are counted but not coloured on the map. Antarctica is not drawn. Countries worked in <?php echo $selYear; ?> only.</span>
+    </div>
+  </div>
   <?php if (!empty($dxWorkedYear)): ?>
     <p>Countries worked in <?php echo $selYear; ?>:</p>
     <ul>
@@ -2059,54 +2131,6 @@ $yearConusHolders = $pdo->query(
       <?php endforeach; ?>
     </table>
   <?php endif; ?>
-  </div>
-  <div class="subtab-panel" id="subtab-dx-adif" data-subtab="adif" role="tabpanel"<?php echo $activeSubtab === 'adif' ? '' : ' hidden'; ?>>
-
-  <h3>Import DX ADIF</h3>
-  <p>Log DX elsewhere? Upload an .adi file from your logger (up to 2 MB, 5000 QSOs per import). CALL, date, time, RSTs, band (or frequency), mode, name, COUNTRY (or DXCC) and comment are imported. The band is required &mdash; a record with a BAND field uses it, otherwise the band is worked out from FREQ, and a record with neither is skipped. The exact frequency is optional. A QSO already in your DX log (same call, date and UTC) is skipped as a duplicate. Records that fail the same checks as a manual entry are skipped and listed. If a record has no FP number it is still imported and it counts &mdash; edit it afterwards to add the FP# so it also counts toward Sky Dancers. If a record has no COUNTRY, the country is looked up on QRZ when QRZ is set up (the lookup checks an internal cache first, and a country the file gives is never looked up). This import touches only your DX log, never the WAS log.</p>
-  <form method="post" action="index.php" enctype="multipart/form-data" class="import-form">
-    <input type="hidden" name="action" value="dx_import_adif">
-    <label>ADIF file (.adi) <input name="adif" type="file" accept=".adi" required></label>
-    <button type="submit" class="btn">Import DX ADIF</button>
-  </form>
-
-  <?php if ($dxImportResult): ?>
-    <div class="notice box">
-      <p><strong>DX ADIF import:</strong>
-      <?php echo (int)count($dxImportResult['imported']); ?> imported,
-      <?php echo (int)count($dxImportResult['duplicates']); ?> duplicates skipped,
-      <?php echo (int)count($dxImportResult['invalid']); ?> invalid skipped,
-      <?php echo (int)count($dxImportResult['missing_fp']); ?> imported without an FP number.
-      <?php if (!empty($dxImportResult['qrz_filled'])): ?> <?php echo (int)$dxImportResult['qrz_filled']; ?> countries filled in from QRZ.<?php endif; ?>
-      <?php if (!empty($dxImportResult['before_cutoff'])): ?> <?php echo (int)$dxImportResult['before_cutoff']; ?> imported QSO(s) are dated before 8 December 2026 and do not count toward the award.<?php endif; ?>
-      <?php if ($dxImportResult['error'] !== ''): ?> <?php echo fpwas_esc($dxImportResult['error']); ?><?php endif; ?>
-      </p>
-      <?php if (!empty($dxImportResult['duplicates'])): ?>
-        <p class="fine">Duplicates (already in your DX log): <?php echo fpwas_esc(implode(', ', $dxImportResult['duplicates'])); ?></p>
-      <?php endif; ?>
-      <?php if (!empty($dxImportResult['invalid'])): ?>
-        <p class="fine">Not imported:</p>
-        <ul class="fine">
-          <?php foreach ($dxImportResult['invalid'] as $inv): ?>
-          <li><?php echo fpwas_esc($inv['call']); ?> &mdash; <?php echo fpwas_esc($inv['reason']); ?></li>
-          <?php endforeach; ?>
-        </ul>
-      <?php endif; ?>
-      <?php if (!empty($dxImportResult['missing_fp'])): ?>
-        <p><strong>Imported without an FP number</strong> &mdash; click Edit to add the FP#:</p>
-        <ul>
-          <?php foreach ($dxImportResult['missing_fp'] as $mf): ?>
-          <li><?php echo fpwas_esc($mf['call']); ?>, <?php echo fpwas_esc($mf['date']); ?>, <?php echo fpwas_esc($mf['country']); ?> &mdash; <a href="index.php?tab=dx&amp;dx_edit=<?php echo (int)$mf['id']; ?>">Edit</a></li>
-          <?php endforeach; ?>
-        </ul>
-      <?php endif; ?>
-    </div>
-  <?php endif; ?>
-
-  <h3>Export DX ADIF</h3>
-  <p>Download your whole DX log as an .adi file, for your own logger or a backup. BAND is written, and FREQ when a frequency was logged. COUNTRY is written, the FP number is written into COMMENT as "FP#-1234" (so it round-trips through the DX import), and the Conf box is written as QSL_RCVD (Y/N). This export touches only your DX log.</p>
-  <p><a class="btn" href="index.php?action=export_dx_adif">Export DX ADIF</a></p>
-  </div>
 </section>
 <?php endif; ?>
 <script src="assets/was.js"></script>

@@ -2,6 +2,15 @@
 // ============================================================
 // Flying Pigs Worked All States (WAS) Award - configuration
 // Edit the values in this file to suit your hosting.
+// Version 4.7.2: the yearly awards (Yearly WAS, Yearly DX,
+// Yearly CONUS, yearly Golden Pig and yearly Sky Dancers)
+// now live on their own top-level "Yearly Awards" tab, with
+// year tabs at the top (one per year with QSOs, plus the
+// current year) and their own US / world maps for the
+// selected year. Counting is unchanged (yearly awards still
+// count QSOs within the calendar year, no cutoff); only
+// where the yearly results are shown has moved. The yearly
+// sections are gone from the WAS / DX Map & Summary views.
 // Version 4.7.1: the yearly view defaults to the most
 // recent year the member has QSOs in when the current
 // year has none (an explicitly picked year always wins),
@@ -192,7 +201,7 @@ if (!defined('FPWAS_QRZ_PASSWORD')) { define('FPWAS_QRZ_PASSWORD', ''); }
 if (!defined('FPWAS_QRZ_API_KEY')) { define('FPWAS_QRZ_API_KEY', ''); }
 if (!defined('FPWAS_QRZ_CACHE_DAYS')) { define('FPWAS_QRZ_CACHE_DAYS', 180); }
 if (!defined('FPWAS_QRZ_TIMEOUT')) { define('FPWAS_QRZ_TIMEOUT', 10); }
-if (!defined('FPWAS_QRZ_AGENT')) { define('FPWAS_QRZ_AGENT', 'FlyingPigsWAS/4.7.1'); }
+if (!defined('FPWAS_QRZ_AGENT')) { define('FPWAS_QRZ_AGENT', 'FlyingPigsWAS/4.7.2'); }
 
 // --- Mail -----------------------------------------------------
 // "From" address for the emails this system sends (account

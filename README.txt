@@ -1,7 +1,19 @@
 FLYING PIGS WORKED ALL STATES (WAS) AWARD - PHP + SQLite
-Version 4.7.1
+Version 4.7.2
 Club station W8PIG - Flying Pigs International QRP Club
 ========================================================
+
+v4.7.2: the yearly awards now have their own top-level
+Yearly Awards tab, with year tabs at the top (one per year
+you have QSOs in, plus the current year) and their own US
+states map and world map for the selected year, fed by
+that year's worked states and countries. Yearly WAS,
+Yearly DX, Yearly CONUS, the yearly Golden Pig and the
+yearly Sky Dancers all live there, sharing the same WAS
+and DX logbooks - nothing is logged twice. Counting is
+unchanged: yearly awards still count only QSOs from their
+calendar year, with no 8 December 2026 cutoff. The yearly
+sections are gone from the WAS / DX Map & Summary views.
 
 v4.7.1: the yearly view now defaults to the most recent year
 you have QSOs in when the current year has none (an
@@ -667,6 +679,27 @@ INSTALL
 
 7. Visit https://fpqrp.org/was/ and request a password
    with your callsign, FP number and email. Oink.
+
+UPGRADING FROM V4.7.1
+----------------------
+- Replace the v4.7.1 files with the v4.7.2 files (keep your
+  was.sqlite database - do not delete it). No manual
+  database change is needed. Existing users, QSOs,
+  applications and certificates are untouched.
+- Yearly Awards tab: the yearly WAS / DX / CONUS sections
+  have moved out of the WAS / DX Map & Summary views into
+  their own top-level Yearly Awards tab. Year tabs at the
+  top pick the year (one tab per year with QSOs, plus the
+  current year); the tab defaults to the most recent year
+  you have QSOs in, as before. The Yearly tab shows its own
+  US states map and world map for the selected year, and
+  the Apply buttons there work exactly as before (same
+  certificate series, same admin approval flow, same
+  auto-issue of the yearly Golden Pig / Sky Dancers).
+- Counting unchanged: yearly awards still count only QSOs
+  dated within their calendar year, with no 8 December
+  2026 cutoff; the standard awards keep the cutoff. No
+  counting rule changed in this release.
 
 UPGRADING FROM V4.7.0
 ----------------------
