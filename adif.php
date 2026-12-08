@@ -115,7 +115,11 @@ function fpwas_adif_mode($mode, $submode, &$note) {
 // Map one parsed ADIF record onto logbook QSO fields.
 // Returns array($qso, $note) where $qso has the same keys
 // fpwas_validate_qso() expects, plus 'confirmed'.
-// - FREQ (MHz) becomes KHz (x1000, decimals kept).
+// - BAND is read when present; otherwise the band is worked
+//   out from FREQ. FREQ (MHz) becomes KHz (x1000, decimals
+//   kept); when FREQ is missing the kHz stays blank. Band
+//   is required - a record with neither BAND nor a usable
+//   FREQ fails validation with "Band is required".
 // - FP# is not a standard ADIF field: it is looked for in
 //   COMMENT as "FP#1234", "FP 1234", "FP#-1234" or
 //   "FP# -1234" (or an APP_FP_NUMBER field when present);
@@ -149,11 +153,21 @@ function fpwas_adif_to_qso($rec) {
         }
     }
 
+    // v4.5: Band is the required field; exact frequency is
+    // optional. BAND is read when present ('40m'/'40M' both
+    // become '40M'); otherwise the band is worked out from
+    // FREQ. FREQ (MHz) becomes KHz (x1000, decimals kept);
+    // when FREQ is missing the kHz stays blank and the band
+    // must come from BAND.
     $freq = isset($rec['FREQ']) ? (float)$rec['FREQ'] : 0;
     if ($freq > 0) {
         $q['khz'] = rtrim(rtrim(number_format($freq * 1000, 4, '.', ''), '0'), '.');
     } else {
         $q['khz'] = '';
+    }
+    $q['band'] = fpwas_normalise_band(isset($rec['BAND']) ? $rec['BAND'] : '');
+    if ($q['band'] === '' && $q['khz'] !== '') {
+        $q['band'] = fpwas_band_from_khz($q['khz']);
     }
 
     $modeNote = '';
@@ -212,11 +226,21 @@ function fpwas_adif_to_dx_qso($rec) {
         }
     }
 
+    // v4.5: Band is the required field; exact frequency is
+    // optional. BAND is read when present ('40m'/'40M' both
+    // become '40M'); otherwise the band is worked out from
+    // FREQ. FREQ (MHz) becomes KHz (x1000, decimals kept);
+    // when FREQ is missing the kHz stays blank and the band
+    // must come from BAND.
     $freq = isset($rec['FREQ']) ? (float)$rec['FREQ'] : 0;
     if ($freq > 0) {
         $q['khz'] = rtrim(rtrim(number_format($freq * 1000, 4, '.', ''), '0'), '.');
     } else {
         $q['khz'] = '';
+    }
+    $q['band'] = fpwas_normalise_band(isset($rec['BAND']) ? $rec['BAND'] : '');
+    if ($q['band'] === '' && $q['khz'] !== '') {
+        $q['band'] = fpwas_band_from_khz($q['khz']);
     }
 
     $modeNote = '';

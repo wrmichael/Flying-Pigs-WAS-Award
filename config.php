@@ -2,9 +2,13 @@
 // ============================================================
 // Flying Pigs Worked All States (WAS) Award - configuration
 // Edit the values in this file to suit your hosting.
-// Version 4.4: FP# is optional for counting and for accounts
-// (Javelina awards accounts), and two special all-FP awards
-// are issued alongside the standard ones - Golden Pig (WAS)
+// Version 4.5: Band is the required field on a QSO and the
+// exact frequency is optional (Wayne: "freq is not
+// important. band is."). ADIF import reads the BAND field
+// and works the band out from FREQ when BAND is missing.
+// FP# is optional for counting and for accounts (Javelina
+// awards accounts), and two special all-FP awards are
+// issued alongside the standard ones - Golden Pig (WAS)
 // and Sky Dancers (DX). See README.txt.
 // ============================================================
 

@@ -1,6 +1,19 @@
 # Flying Pigs Worked All States (WAS) Award — PHP + SQLite
 
-Version 4.4 — Club station W8PIG, Flying Pigs International QRP Club
+Version 4.5 — Club station W8PIG, Flying Pigs International QRP Club
+
+**v4.5:** the **band is now the required field** on a QSO, and the exact frequency is
+**optional**. The logbook form has a Band dropdown (160M–6M) and a Frequency box
+that may be left blank; the logbook list shows the Band, and the frequency only
+when one was logged. ADIF import reads the BAND field when present (so a file with
+BAND and no FREQ now imports — this was the bug that rejected Wayne's 84-record
+file); when BAND is missing the band is worked out from FREQ, and a record with
+neither BAND nor a usable FREQ is skipped with "Band is required". When both are
+given, the explicit Band wins and the frequency is kept. ADIF export writes BAND
+always, and FREQ only when a frequency was logged. Upgrading from v4.4 needs no
+manual database change — a `band` column is added to both log tables automatically
+on the first page load and backfilled from the stored KHz values, and existing
+users, QSOs and applications are untouched.
 
 **v4.4:** the FP number is now **optional** — for counting, and for accounts. A state
 counts when you have a logged QSO with that SPC, with or without an FP number, and a
@@ -27,8 +40,9 @@ roster) and the system emails them a random password. Only a password hash is st
 the password itself is never shown on screen and never kept in the database. A
 non-member can request a password too, by leaving the FP# field blank — they get a
 Javelina awards account (see "Accounts and passwords" below). They log
-QSOs (call, date, UTC, RSTs, KHz, mode, name, SPC, FP#, comment) by hand or by importing
-an ADIF file, and tick a Conf box once a QSO is confirmed. The page has two
+QSOs (call, date, UTC, RSTs, band, mode, name, SPC, FP#, comment) by hand or by importing
+an ADIF file, and tick a Conf box once a QSO is confirmed. The band is required —
+the exact frequency (KHz) is optional, so a QSO can be logged with the band only. The page has two
 top-level tabs: "WAS Award" and "DX Award". Each award tab has its own three
 sub-tabs — Logbook, Map (& Summary for WAS) and ADIF Import / Export — so ADIF
 goes into that award's own log and the two logs never mix. The WAS tab holds the
@@ -121,8 +135,8 @@ copy.
 - A second award, with its own log and its own awards, in the "DX Award" tab. A DX QSO
   is a contact with a station **outside the US and Canada** (the club's PigWalk rule:
   "Canada:US Contacts not considered DX"). Each DX QSO records a Country (free text,
-  e.g. England, Japan, Germany) plus the usual call/date/UTC/RSTs/KHz/mode/name/FP#/
-  comment/Conf. The WAS and DX logs never mix.
+  e.g. England, Japan, Germany) plus the usual call/date/UTC/RSTs/band/mode/name/FP#/
+  comment/Conf. The band is required; the exact frequency is optional. The WAS and DX logs never mix.
 - Counting: a DX QSO counts whether or not the other station has an FP number
   (both sides QRP). A Javelina (no FP#) is logged in the DX log and counts, but
   does not count toward **Sky Dancers**, the special award for reaching a DX level
@@ -272,8 +286,10 @@ copy.
 
 - On the logbook page, "Import ADIF" takes a .adi file from the member's own logger
   (up to 2 MB, 5000 QSOs per import).
-- Fields mapped: CALL, QSO_DATE, TIME_ON, RST_SENT, RST_RCVD, FREQ (MHz, becomes KHz),
-  MODE, NAME, STATE, COMMENT. QSL_RCVD=Y marks the QSO confirmed.
+- Fields mapped: CALL, QSO_DATE, TIME_ON, RST_SENT, RST_RCVD, BAND, FREQ (MHz, becomes
+  KHz — and when BAND is missing the band is worked out from FREQ), MODE, NAME, STATE,
+  COMMENT. QSL_RCVD=Y marks the QSO confirmed. A record with neither BAND nor a usable
+  FREQ is skipped with "Band is required".
 - Mode mapping: CW, SSB (and USB/LSB/Phone), AM stay as they are; FT8, FT4, PSK, RTTY,
   JT65 and other digital modes become Digital; anything else also becomes Digital and
   is noted in the comment, so nothing is silently lost.
@@ -285,7 +301,7 @@ copy.
   number is stored negative (see "FP numbers are always negative" above).
 - A missing RST defaults to 599 and is noted in the comment.
 - Each record is validated exactly like a manual entry: a bad callsign, date, UTC, RST,
-  frequency, mode or SPC is skipped and listed with the reason. A record that is already
+  band, mode or SPC is skipped and listed with the reason. A record that is already
   in the member's log (same call, date and UTC) is skipped as a duplicate. Import only
   ever touches the logged-in member's own log.
 - A test file, `was-test-50-states.adi` (in the award folder, not in the GitHub repo),
@@ -301,17 +317,19 @@ copy.
 - On the logbook page, "Export ADIF" downloads the logged-in member's whole log as a
   .adi file (no filter in this version), named
   `flying-pigs-was-<callsign>-<yyyymmdd>.adi`.
-- Fields written: CALL, QSO_DATE (YYYYMMDD), TIME_ON (HHMM), RST_SENT, RST_RCVD, FREQ
-  (MHz, from the stored KHz), MODE (the stored mode: CW, SSB, AM or Digital), NAME,
-  STATE (the SPC), COMMENT, QSL_RCVD (Y if the Conf box is ticked, N if not). A
-  standard ADIF header (ADIF_VER 3.1.0, PROGRAMID "Flying Pigs WAS") is included.
+- Fields written: CALL, QSO_DATE (YYYYMMDD), TIME_ON (HHMM), RST_SENT, RST_RCVD, BAND,
+  FREQ (MHz, from the stored KHz — only when a frequency was logged), MODE (the stored
+  mode: CW, SSB, AM or Digital), NAME, STATE (the SPC), COMMENT, QSL_RCVD (Y if the
+  Conf box is ticked, N if not). A standard ADIF header (ADIF_VER 3.1.0, PROGRAMID
+  "Flying Pigs WAS") is included.
 - The FP number is written into COMMENT as "FP#-1234", appended to any comment text
   already on the QSO, so the file round-trips: importing it again finds the FP# in
   COMMENT. A Javelina QSO (no FP number) has no FP# in its COMMENT. Export only ever
   touches the logged-in member's own log.
 - DX ADIF import/export: the DX tab has its own import and export. Import maps COUNTRY
-  (or DXCC) to the Country field and FP# from COMMENT the same way; export writes
-  COUNTRY and FP# into COMMENT as "FP#-1234". DX import/export touch only the DX log.
+  (or DXCC) to the Country field and FP# from COMMENT the same way, and reads BAND /
+  FREQ the same way as the WAS import; export writes BAND, FREQ when a frequency was
+  logged, COUNTRY and FP# into COMMENT as "FP#-1234". DX import/export touch only the DX log.
 
 ## What you need
 
@@ -389,6 +407,23 @@ copy.
 
 7. Visit `https://fpqrp.org/was/` and request a password with your callsign, FP number
    and email. Oink.
+
+## Upgrading from v4.4
+
+- Replace the v4.4 files with the v4.5 files (keep your `was.sqlite` database — do not
+  delete it). **No manual database change is needed:** a `band` column is added to
+  the `qsos` and `dx_qsos` tables automatically the first time any page loads
+  (`ALTER TABLE` only if the column is missing, in `db.php`), and each existing
+  QSO's band is backfilled from its stored KHz value using the standard HF band
+  edges (160m 1800–2000, 80m 3500–4000, 60m 5330–5405, 40m 7000–7300, 30m
+  10100–10150, 20m 14000–14350, 17m 18068–18168, 15m 21000–21450, 12m 24890–24990,
+  10m 28000–29700, 6m 50000–54000). A QSO whose stored frequency falls outside all
+  bands, or that has no frequency at all, keeps a blank band — edit it to set the
+  band by hand. Existing users, QSOs, applications and certificates are untouched.
+- The add-QSO form now has a Band dropdown (required) and Frequency is optional.
+  A QSO with a band and no frequency saves fine; a QSO with neither is rejected
+  with "Band is required". ADIF files that only have BAND now import, and files
+  that only have FREQ still import with the band worked out from the frequency.
 
 ## Upgrading from v4.3
 

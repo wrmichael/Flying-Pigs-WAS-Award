@@ -89,6 +89,11 @@ function fpwas_create_schema(PDO $pdo) {
     // counts toward Worked All States like any other QSO -
     // the FP number is optional - but it does not count
     // toward the all-FP special award (Golden Pig).
+    // Since v4.5 the BAND is the required field and the exact
+    // frequency (khz) is optional: a QSO needs a band
+    // (160M, 80M, 40M, 20M, ...) but may leave the kHz
+    // blank. When a frequency is present the band is worked
+    // out from it if no band was given.
     $pdo->exec("CREATE TABLE IF NOT EXISTS qsos (
         id         INTEGER PRIMARY KEY AUTOINCREMENT,
         owner_call TEXT NOT NULL,
@@ -99,6 +104,7 @@ function fpwas_create_schema(PDO $pdo) {
         rst_sent   TEXT NOT NULL,
         rst_rcvd   TEXT NOT NULL,
         khz        TEXT NOT NULL,
+        band       TEXT NOT NULL DEFAULT '',
         mode       TEXT NOT NULL,
         name       TEXT NOT NULL DEFAULT '',
         spc        TEXT NOT NULL,
@@ -147,6 +153,9 @@ function fpwas_create_schema(PDO $pdo) {
     // countries worked. Levels and their names are config
     // constants (FPWAS_DX_LEVELS in config.php) - approved by
     // the club leaders (N8IE, KB9BVN, W0EB) on 2026-12-04.
+    // Since v4.5 the BAND is the required field here too and
+    // the exact frequency (khz) is optional, exactly as in
+    // the WAS log.
     $pdo->exec("CREATE TABLE IF NOT EXISTS dx_qsos (
         id         INTEGER PRIMARY KEY AUTOINCREMENT,
         owner_call TEXT NOT NULL,
@@ -157,6 +166,7 @@ function fpwas_create_schema(PDO $pdo) {
         rst_sent   TEXT NOT NULL,
         rst_rcvd   TEXT NOT NULL,
         khz        TEXT NOT NULL,
+        band       TEXT NOT NULL DEFAULT '',
         mode       TEXT NOT NULL,
         name       TEXT NOT NULL DEFAULT '',
         country    TEXT NOT NULL,
@@ -287,6 +297,54 @@ function fpwas_create_schema(PDO $pdo) {
     $pdo->exec("UPDATE dx_qsos SET fp = '-' || fp WHERE fp <> '' AND fp NOT LIKE '-%' AND CAST(fp AS INTEGER) > 0");
     $pdo->exec("UPDATE applications SET applicant_fpn = -ABS(applicant_fpn) WHERE applicant_fpn > 0");
     $pdo->exec("UPDATE dx_applications SET applicant_fpn = -ABS(applicant_fpn) WHERE applicant_fpn > 0");
+
+    // v4.5: Band is the required field; exact frequency is
+    // optional. Add the band column to both log tables when
+    // it is missing and backfill it from the stored kHz.
+    fpwas_migrate_band_column($pdo);
+}
+
+// v4.5 migration: add a `band` column to qsos and dx_qsos
+// when it is missing (CREATE TABLE IF NOT EXISTS above
+// only creates the column on a fresh install), and backfill
+// it from the stored kHz using the standard band edges.
+// Runs on every page load through fpwas_db() but is a
+// no-op once the column exists and is filled: the ALTER
+// only runs when PRAGMA table_info shows no band column,
+// and the UPDATE only touches rows whose band is blank.
+// A row whose kHz falls outside every band keeps a blank
+// band - it was logged before v4.5, so its band is unknown
+// rather than wrong; the member can fill it in by editing
+// the QSO. Existing users, QSOs and applications are
+// otherwise untouched.
+function fpwas_migrate_band_column(PDO $pdo) {
+    foreach (array('qsos', 'dx_qsos') as $table) {
+        $cols = $pdo->query("PRAGMA table_info($table)")->fetchAll();
+        $has = false;
+        foreach ($cols as $c) {
+            if (strtolower($c['name']) === 'band') {
+                $has = true;
+                break;
+            }
+        }
+        if (!$has) {
+            $pdo->exec("ALTER TABLE $table ADD COLUMN band TEXT NOT NULL DEFAULT ''");
+        }
+        $pdo->exec("UPDATE $table SET band = CASE
+            WHEN CAST(khz AS REAL) BETWEEN 1800 AND 2000 THEN '160M'
+            WHEN CAST(khz AS REAL) BETWEEN 3500 AND 4000 THEN '80M'
+            WHEN CAST(khz AS REAL) BETWEEN 5330 AND 5405 THEN '60M'
+            WHEN CAST(khz AS REAL) BETWEEN 7000 AND 7300 THEN '40M'
+            WHEN CAST(khz AS REAL) BETWEEN 10100 AND 10150 THEN '30M'
+            WHEN CAST(khz AS REAL) BETWEEN 14000 AND 14350 THEN '20M'
+            WHEN CAST(khz AS REAL) BETWEEN 18068 AND 18168 THEN '17M'
+            WHEN CAST(khz AS REAL) BETWEEN 21000 AND 21450 THEN '15M'
+            WHEN CAST(khz AS REAL) BETWEEN 24890 AND 24990 THEN '12M'
+            WHEN CAST(khz AS REAL) BETWEEN 28000 AND 29700 THEN '10M'
+            WHEN CAST(khz AS REAL) BETWEEN 50000 AND 54000 THEN '6M'
+            ELSE '' END
+            WHERE band = ''");
+    }
 }
 
 // Normalise a callsign for lookup: uppercase, trimmed, and a
@@ -375,6 +433,72 @@ function fpwas_canonical_spc($spc) {
 function fpwas_countable_spc($spc) {
     $states = fpwas_us_states();
     return isset($states[fpwas_canonical_spc($spc)]);
+}
+
+// ---- Bands (v4.5) ----
+// Since v4.5 the BAND is the required field on a QSO and
+// the exact frequency is optional: Wayne's rule is "freq
+// is not important. band is." The recognised bands are
+// the HF bands plus 6m (the club's QRP radios cover
+// 160m-6m). Bands are stored as '160M', '80M', '40M',
+// ... - the ADIF BAND value, upper-cased.
+
+// The recognised bands, in order, as shown in the band
+// dropdown on the logbook forms.
+function fpwas_bands() {
+    return array('160M', '80M', '60M', '40M', '30M', '20M', '17M', '15M', '12M', '10M', '6M');
+}
+
+// Standard band edges in kHz, band => array(low, high).
+// Used both to work a band out from a frequency and to
+// backfill the band column from stored kHz (v4.5
+// migration). Edges are the usual amateur allocations.
+function fpwas_band_edges() {
+    return array(
+        '160M' => array(1800, 2000),
+        '80M'  => array(3500, 4000),
+        '60M'  => array(5330, 5405),
+        '40M'  => array(7000, 7300),
+        '30M'  => array(10100, 10150),
+        '20M'  => array(14000, 14350),
+        '17M'  => array(18068, 18168),
+        '15M'  => array(21000, 21450),
+        '12M'  => array(24890, 24990),
+        '10M'  => array(28000, 29700),
+        '6M'   => array(50000, 54000),
+    );
+}
+
+// Normalise a band value to the stored form: '40m', '40M',
+// '40' and '40 M' all become '40M'. Anything that is not
+// a recognised band becomes '' - the validators then
+// reject it with "Band is required".
+function fpwas_normalise_band($raw) {
+    $b = strtoupper(trim((string)$raw));
+    $b = preg_replace('/\s+/', '', $b);
+    if (preg_match('/^(\d+)M?$/', $b, $m)) {
+        $b = $m[1] . 'M';
+    }
+    if (in_array($b, fpwas_bands(), true)) {
+        return $b;
+    }
+    return '';
+}
+
+// Work a band out from a frequency in kHz. Returns the
+// band ('40M', ...) or '' when the frequency is outside
+// every recognised band (or blank / not numeric).
+function fpwas_band_from_khz($khz) {
+    if (!is_numeric($khz)) {
+        return '';
+    }
+    $f = (float)$khz;
+    foreach (fpwas_band_edges() as $band => $edge) {
+        if ($f >= $edge[0] && $f <= $edge[1]) {
+            return $band;
+        }
+    }
+    return '';
 }
 
 // Worked states for one member, from their log.

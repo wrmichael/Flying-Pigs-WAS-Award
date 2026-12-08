@@ -18,6 +18,7 @@ require_once __DIR__ . '/worldmap.php';
 $pdo = fpwas_db();
 $states = fpwas_us_states();
 $modes = array('CW', 'SSB', 'AM', 'Digital');
+$bands = fpwas_bands(); // v4.5: Band is the required field, frequency optional
 $errors = array();
 $notice = '';
 
@@ -52,9 +53,28 @@ function fpwas_validate_qso($in) {
             $errs[] = ($f === 'rst_sent' ? 'Sent RST' : 'Rcvd RST') . ' must be 3 digits, e.g. 599.';
         }
     }
+    // v4.5: Band is required, exact frequency is optional.
+    // An explicit band wins over the frequency: when both
+    // are given and they disagree, the band stands (the
+    // frequency is only a hint). When no band is given, it
+    // is worked out from the frequency. When neither is
+    // given, the record is rejected.
     $c['khz'] = trim(isset($in['khz']) ? $in['khz'] : '');
-    if (!is_numeric($c['khz']) || (float)$c['khz'] < 1000 || (float)$c['khz'] > 30000) {
-        $errs[] = 'KHz must be a frequency between 1000 and 30000.';
+    $khzBad = false;
+    if ($c['khz'] !== '' && (!is_numeric($c['khz']) || (float)$c['khz'] < 1000 || (float)$c['khz'] > 60000)) {
+        $errs[] = 'Frequency must be between 1000 and 60000 kHz, or left blank.';
+        $khzBad = true;
+    }
+    $c['band'] = fpwas_normalise_band(isset($in['band']) ? $in['band'] : '');
+    if ($c['band'] === '' && !$khzBad) {
+        $c['band'] = fpwas_band_from_khz($c['khz']);
+    }
+    if ($c['band'] === '' && !$khzBad) {
+        if ($c['khz'] !== '') {
+            $errs[] = 'Frequency is outside the recognised bands (160m-6m) - pick the band instead.';
+        } else {
+            $errs[] = 'Band is required - pick a band (160M, 80M, 40M, 20M, ...) or enter a frequency the band can be worked out from.';
+        }
     }
     $c['mode'] = strtoupper(trim(isset($in['mode']) ? $in['mode'] : ''));
     // 'Digital' is the only mode with a lower-case letter; strtoupper
@@ -121,9 +141,28 @@ function fpwas_validate_dx_qso($in) {
             $errs[] = ($f === 'rst_sent' ? 'Sent RST' : 'Rcvd RST') . ' must be 3 digits, e.g. 599.';
         }
     }
+    // v4.5: Band is required, exact frequency is optional.
+    // An explicit band wins over the frequency: when both
+    // are given and they disagree, the band stands (the
+    // frequency is only a hint). When no band is given, it
+    // is worked out from the frequency. When neither is
+    // given, the record is rejected.
     $c['khz'] = trim(isset($in['khz']) ? $in['khz'] : '');
-    if (!is_numeric($c['khz']) || (float)$c['khz'] < 1000 || (float)$c['khz'] > 30000) {
-        $errs[] = 'KHz must be a frequency between 1000 and 30000.';
+    $khzBad = false;
+    if ($c['khz'] !== '' && (!is_numeric($c['khz']) || (float)$c['khz'] < 1000 || (float)$c['khz'] > 60000)) {
+        $errs[] = 'Frequency must be between 1000 and 60000 kHz, or left blank.';
+        $khzBad = true;
+    }
+    $c['band'] = fpwas_normalise_band(isset($in['band']) ? $in['band'] : '');
+    if ($c['band'] === '' && !$khzBad) {
+        $c['band'] = fpwas_band_from_khz($c['khz']);
+    }
+    if ($c['band'] === '' && !$khzBad) {
+        if ($c['khz'] !== '') {
+            $errs[] = 'Frequency is outside the recognised bands (160m-6m) - pick the band instead.';
+        } else {
+            $errs[] = 'Band is required - pick a band (160M, 80M, 40M, 20M, ...) or enter a frequency the band can be worked out from.';
+        }
     }
     $c['mode'] = strtoupper(trim(isset($in['mode']) ? $in['mode'] : ''));
     if ($c['mode'] === 'DIGITAL') {
@@ -159,13 +198,13 @@ function fpwas_validate_dx_qso($in) {
 function fpwas_insert_qso(PDO $pdo, $me, $c) {
     $now = time();
     $stmt = $pdo->prepare(
-        "INSERT INTO qsos (owner_call, owner_fpn, callsign, qso_date, utc, rst_sent, rst_rcvd, khz, mode, name, spc, fp, comment, confirmed, created_at, updated_at)
-         VALUES (:oc, :of, :call, :d, :u, :rs, :rr, :khz, :mode, :name, :spc, :fp, :com, :conf, :now, :now)"
+        "INSERT INTO qsos (owner_call, owner_fpn, callsign, qso_date, utc, rst_sent, rst_rcvd, khz, band, mode, name, spc, fp, comment, confirmed, created_at, updated_at)
+         VALUES (:oc, :of, :call, :d, :u, :rs, :rr, :khz, :band, :mode, :name, :spc, :fp, :com, :conf, :now, :now)"
     );
     $stmt->execute(array(
         ':oc' => $me['call'], ':of' => $me['fpn'], ':call' => $c['callsign'],
         ':d' => $c['qso_date'], ':u' => $c['utc'], ':rs' => $c['rst_sent'],
-        ':rr' => $c['rst_rcvd'], ':khz' => $c['khz'], ':mode' => $c['mode'],
+        ':rr' => $c['rst_rcvd'], ':khz' => $c['khz'], ':band' => $c['band'], ':mode' => $c['mode'],
         ':name' => $c['name'], ':spc' => $c['spc'], ':fp' => $c['fp'],
         ':com' => $c['comment'], ':conf' => $c['confirmed'], ':now' => $now,
     ));
@@ -176,13 +215,13 @@ function fpwas_insert_qso(PDO $pdo, $me, $c) {
 function fpwas_insert_dx_qso(PDO $pdo, $me, $c) {
     $now = time();
     $stmt = $pdo->prepare(
-        "INSERT INTO dx_qsos (owner_call, owner_fpn, callsign, qso_date, utc, rst_sent, rst_rcvd, khz, mode, name, country, fp, comment, confirmed, created_at, updated_at)
-         VALUES (:oc, :of, :call, :d, :u, :rs, :rr, :khz, :mode, :name, :country, :fp, :com, :conf, :now, :now)"
+        "INSERT INTO dx_qsos (owner_call, owner_fpn, callsign, qso_date, utc, rst_sent, rst_rcvd, khz, band, mode, name, country, fp, comment, confirmed, created_at, updated_at)
+         VALUES (:oc, :of, :call, :d, :u, :rs, :rr, :khz, :band, :mode, :name, :country, :fp, :com, :conf, :now, :now)"
     );
     $stmt->execute(array(
         ':oc' => $me['call'], ':of' => $me['fpn'], ':call' => $c['callsign'],
         ':d' => $c['qso_date'], ':u' => $c['utc'], ':rs' => $c['rst_sent'],
-        ':rr' => $c['rst_rcvd'], ':khz' => $c['khz'], ':mode' => $c['mode'],
+        ':rr' => $c['rst_rcvd'], ':khz' => $c['khz'], ':band' => $c['band'], ':mode' => $c['mode'],
         ':name' => $c['name'], ':country' => $c['country'], ':fp' => $c['fp'],
         ':com' => $c['comment'], ':conf' => $c['confirmed'], ':now' => $now,
     ));
@@ -223,7 +262,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (empty($errs)) {
                 $stmt = $pdo->prepare(
                     "UPDATE qsos SET callsign = :call, qso_date = :d, utc = :u, rst_sent = :rs,
-                     rst_rcvd = :rr, khz = :khz, mode = :mode, name = :name, spc = :spc,
+                     rst_rcvd = :rr, khz = :khz, band = :band, mode = :mode, name = :name, spc = :spc,
                      fp = :fp, comment = :com, confirmed = :conf, updated_at = :now WHERE id = :id"
                 );
                 $stmt->execute(array(
@@ -231,7 +270,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ':rs' => $c['rst_sent'], ':rr' => $c['rst_rcvd'], ':khz' => $c['khz'],
                     ':mode' => $c['mode'], ':name' => $c['name'], ':spc' => $c['spc'],
                     ':fp' => $c['fp'], ':com' => $c['comment'], ':conf' => $c['confirmed'],
-                    ':now' => time(), ':id' => $id,
+                    ':now' => time(), ':id' => $id, ':band' => $c['band'],
                 ));
                 header('Location: index.php?notice=' . urlencode('QSO updated.'));
                 exit;
@@ -386,7 +425,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (empty($errs)) {
                 $stmt = $pdo->prepare(
                     "UPDATE dx_qsos SET callsign = :call, qso_date = :d, utc = :u, rst_sent = :rs,
-                     rst_rcvd = :rr, khz = :khz, mode = :mode, name = :name, country = :country,
+                     rst_rcvd = :rr, khz = :khz, band = :band, mode = :mode, name = :name, country = :country,
                      fp = :fp, comment = :com, confirmed = :conf, updated_at = :now WHERE id = :id"
                 );
                 $stmt->execute(array(
@@ -394,7 +433,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ':rs' => $c['rst_sent'], ':rr' => $c['rst_rcvd'], ':khz' => $c['khz'],
                     ':mode' => $c['mode'], ':name' => $c['name'], ':country' => $c['country'],
                     ':fp' => $c['fp'], ':com' => $c['comment'], ':conf' => $c['confirmed'],
-                    ':now' => time(), ':id' => $id,
+                    ':now' => time(), ':id' => $id, ':band' => $c['band'],
                 ));
                 header('Location: index.php?tab=dx&notice=' . urlencode('DX QSO updated.'));
                 exit;
@@ -597,12 +636,21 @@ if (isset($_GET['action']) && $_GET['action'] === 'export_adif') {
             'TIME_ON'  => $r['utc'],
             'RST_SENT' => $r['rst_sent'],
             'RST_RCVD' => $r['rst_rcvd'],
-            // Stored kHz back to MHz, decimals kept, no trailing zeros.
-            'FREQ'     => rtrim(rtrim(number_format((float)$r['khz'] / 1000, 4, '.', ''), '0'), '.'),
             'MODE'     => $r['mode'],
             'NAME'     => fpwas_adif_value($r['name']),
             'STATE'    => $r['spc'],
         );
+        // v4.5: Band is the required field; exact frequency is
+        // optional. BAND is always written; FREQ only when a
+        // frequency was logged (a blank kHz used to export as
+        // FREQ 0, which is not a real frequency).
+        if (trim((string)$r['band']) !== '') {
+            $fields['BAND'] = $r['band'];
+        }
+        if (trim((string)$r['khz']) !== '' && (float)$r['khz'] > 0) {
+            // Stored kHz back to MHz, decimals kept, no trailing zeros.
+            $fields['FREQ'] = rtrim(rtrim(number_format((float)$r['khz'] / 1000, 4, '.', ''), '0'), '.');
+        }
         if ($comment !== '') {
             $fields['COMMENT'] = $comment;
         }
@@ -651,11 +699,19 @@ if (isset($_GET['action']) && $_GET['action'] === 'export_dx_adif') {
             'TIME_ON'  => $r['utc'],
             'RST_SENT' => $r['rst_sent'],
             'RST_RCVD' => $r['rst_rcvd'],
-            'FREQ'     => rtrim(rtrim(number_format((float)$r['khz'] / 1000, 4, '.', ''), '0'), '.'),
             'MODE'     => $r['mode'],
             'NAME'     => fpwas_adif_value($r['name']),
             'COUNTRY'  => fpwas_adif_value($r['country']),
         );
+        // v4.5: Band is the required field; exact frequency is
+        // optional. BAND is always written; FREQ only when a
+        // frequency was logged.
+        if (trim((string)$r['band']) !== '') {
+            $fields['BAND'] = $r['band'];
+        }
+        if (trim((string)$r['khz']) !== '' && (float)$r['khz'] > 0) {
+            $fields['FREQ'] = rtrim(rtrim(number_format((float)$r['khz'] / 1000, 4, '.', ''), '0'), '.');
+        }
         if ($comment !== '') {
             $fields['COMMENT'] = $comment;
         }
@@ -821,7 +877,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
   </form>
   <h3>How it works</h3>
   <ul>
-    <li>Log your QSOs in the WAS Award tab, one row per contact: call, date, UTC, RSTs, frequency, mode, name, SPC (state), FP# and a comment. Or import an ADIF file from your own logger, in the ADIF Import / Export sub-tab of the award it belongs to (WAS or DX). FP numbers are shown with the club's minus sign, e.g. FP# -4286. <strong>The FP# is optional</strong> &mdash; a QSO counts with or without one.</li>
+    <li>Log your QSOs in the WAS Award tab, one row per contact: call, date, UTC, RSTs, band, mode, name, SPC (state), FP# and a comment. The <strong>band is required</strong> &mdash; the exact frequency is optional (enter it when you know it, or leave it blank). Or import an ADIF file from your own logger, in the ADIF Import / Export sub-tab of the award it belongs to (WAS or DX). FP numbers are shown with the club's minus sign, e.g. FP# -4286. <strong>The FP# is optional</strong> &mdash; a QSO counts with or without one.</li>
     <li>Modes: CW, SSB, AM, Digital. Both sides must be QRP for the QSO to count.</li>
     <li>A state counts when you have a logged QSO with that SPC, whether or not it has an FP number. The District of Columbia counts as Maryland.</li>
     <li>A station with no FP number is a <strong>Javelina</strong> (the club's word for a station that is not a Flying Pig). A Javelina QSO is logged and it counts toward the award &mdash; but it does not count toward the <strong>Golden Pig</strong>, the special award for working all 50 states with Flying Pig members only. Work an FP member in a state and that state upgrades toward the Golden Pig.</li>
@@ -917,14 +973,15 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
     <input type="hidden" name="action" value="edit_save">
     <input type="hidden" name="id" value="<?php echo (int)$editRow['id']; ?>">
     <table class="log">
-      <tr><th>Call</th><th>Date</th><th>UTC</th><th>Sent RST</th><th>Rcvd RST</th><th>KHz</th><th>Mode</th><th>Name</th><th>SPC</th><th>FP#</th><th>Comment</th><th>Conf</th><th></th></tr>
+      <tr><th>Call</th><th>Date</th><th>UTC</th><th>Sent RST</th><th>Rcvd RST</th><th>Band</th><th>KHz</th><th>Mode</th><th>Name</th><th>SPC</th><th>FP#</th><th>Comment</th><th>Conf</th><th></th></tr>
       <tr>
         <td><input name="callsign" value="<?php echo fpwas_esc($editRow['callsign']); ?>" size="8" required></td>
         <td><input name="qso_date" type="date" value="<?php echo fpwas_esc($editRow['qso_date']); ?>" required></td>
         <td><input name="utc" value="<?php echo fpwas_esc($editRow['utc']); ?>" size="4" required></td>
         <td><input name="rst_sent" value="<?php echo fpwas_esc($editRow['rst_sent']); ?>" size="3" required></td>
         <td><input name="rst_rcvd" value="<?php echo fpwas_esc($editRow['rst_rcvd']); ?>" size="3" required></td>
-        <td><input name="khz" value="<?php echo fpwas_esc($editRow['khz']); ?>" size="7" required></td>
+        <td><select name="band" required><option value="">--</option><?php foreach ($bands as $b): ?><option<?php echo (isset($editRow['band']) ? $editRow['band'] : '') === $b ? ' selected' : ''; ?>><?php echo $b; ?></option><?php endforeach; ?></select></td>
+        <td><input name="khz" value="<?php echo fpwas_esc($editRow['khz']); ?>" size="7" placeholder="optional"></td>
         <td><select name="mode"><?php foreach ($modes as $m): ?><option<?php echo $editRow['mode'] === $m ? ' selected' : ''; ?>><?php echo $m; ?></option><?php endforeach; ?></select></td>
         <td><input name="name" value="<?php echo fpwas_esc($editRow['name']); ?>" size="8"></td>
         <td><input name="spc" value="<?php echo fpwas_esc($editRow['spc']); ?>" size="2" required></td>
@@ -941,14 +998,15 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
   <form method="post" action="index.php" class="qso-form">
     <input type="hidden" name="action" value="add">
     <table class="log">
-      <tr><th>Call</th><th>Date</th><th>UTC</th><th>Sent RST</th><th>Rcvd RST</th><th>KHz</th><th>Mode</th><th>Name</th><th>SPC</th><th>FP#</th><th>Comment</th><th>Conf</th><th></th></tr>
+      <tr><th>Call</th><th>Date</th><th>UTC</th><th>Sent RST</th><th>Rcvd RST</th><th>Band</th><th>KHz</th><th>Mode</th><th>Name</th><th>SPC</th><th>FP#</th><th>Comment</th><th>Conf</th><th></th></tr>
       <tr class="add-row">
         <td><input name="callsign" size="8" placeholder="Call" required></td>
         <td><input name="qso_date" type="date" value="<?php echo date('Y-m-d'); ?>" required></td>
         <td><input name="utc" size="4" placeholder="0000" required></td>
         <td><input name="rst_sent" size="3" placeholder="599" required></td>
         <td><input name="rst_rcvd" size="3" placeholder="599" required></td>
-        <td><input name="khz" size="7" placeholder="7117" required></td>
+        <td><select name="band" required><option value="">--</option><?php foreach ($bands as $b): ?><option><?php echo $b; ?></option><?php endforeach; ?></select></td>
+        <td><input name="khz" size="7" placeholder="7117 (optional)"></td>
         <td><select name="mode"><?php foreach ($modes as $m): ?><option><?php echo $m; ?></option><?php endforeach; ?></select></td>
         <td><input name="name" size="8" placeholder="Name"></td>
         <td><input name="spc" size="2" placeholder="OH" required></td>
@@ -960,7 +1018,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
     </table>
   </form>
   <table class="log">
-    <tr><th>Call</th><th>Date</th><th>UTC</th><th>Sent RST</th><th>Rcvd RST</th><th>KHz</th><th>Mode</th><th>Name</th><th>SPC</th><th>FP#</th><th>Comment</th><th>Conf</th><th>Edit / Delete</th></tr>
+    <tr><th>Call</th><th>Date</th><th>UTC</th><th>Sent RST</th><th>Rcvd RST</th><th>Band</th><th>KHz</th><th>Mode</th><th>Name</th><th>SPC</th><th>FP#</th><th>Comment</th><th>Conf</th><th>Edit / Delete</th></tr>
       <?php foreach ($qsos as $q): ?>
       <?php $counts = fpwas_countable_spc($q['spc']); ?>
       <?php $isJav = trim((string)$q['fp']) === ''; ?>
@@ -970,6 +1028,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
         <td><?php echo fpwas_esc($q['utc']); ?></td>
         <td><?php echo fpwas_esc($q['rst_sent']); ?></td>
         <td><?php echo fpwas_esc($q['rst_rcvd']); ?></td>
+        <td><?php echo fpwas_esc(isset($q['band']) ? $q['band'] : ''); ?></td>
         <td><?php echo fpwas_esc($q['khz']); ?></td>
         <td><?php echo fpwas_esc($q['mode']); ?></td>
         <td><?php echo fpwas_esc($q['name']); ?></td>
@@ -994,7 +1053,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
       </tr>
       <?php endforeach; ?>
       <?php if (empty($qsos)): ?>
-      <tr><td colspan="13">No QSOs logged yet. Add your first one above, or import an ADIF file.</td></tr>
+      <tr><td colspan="14">No QSOs logged yet. Add your first one above, or import an ADIF file.</td></tr>
       <?php endif; ?>
   </table>
   <?php if (!empty($qsos)): ?>
@@ -1138,7 +1197,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
   <?php endif; ?>
 
   <h3>Import ADIF</h3>
-  <p>Log elsewhere? Upload an .adi file from your logger (up to 2 MB, 5000 QSOs per import). CALL, date, time, RSTs, frequency, mode, name, state and comment are imported. A QSO already in your log (same call, date and UTC) is skipped as a duplicate. Records that fail the same checks as a manual entry are skipped and listed. If a record has no FP number it is still imported and it counts &mdash; edit it afterwards to add the FP# so it also counts toward the Golden Pig. This import touches only your WAS log, never the DX log.</p>
+  <p>Log elsewhere? Upload an .adi file from your logger (up to 2 MB, 5000 QSOs per import). CALL, date, time, RSTs, band (or frequency), mode, name, state and comment are imported. The band is required &mdash; a record with a BAND field uses it, otherwise the band is worked out from FREQ, and a record with neither is skipped. The exact frequency is optional. A QSO already in your log (same call, date and UTC) is skipped as a duplicate. Records that fail the same checks as a manual entry are skipped and listed. If a record has no FP number it is still imported and it counts &mdash; edit it afterwards to add the FP# so it also counts toward the Golden Pig. This import touches only your WAS log, never the DX log.</p>
   <form method="post" action="index.php" enctype="multipart/form-data" class="import-form">
     <input type="hidden" name="action" value="import_adif">
     <label>ADIF file (.adi) <input name="adif" type="file" accept=".adi" required></label>
@@ -1146,7 +1205,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
   </form>
 
   <h3>Export ADIF</h3>
-  <p>Download your whole log as an .adi file, for your own logger or a backup. The FP number is written into COMMENT as "FP#-1234" (so it round-trips through the import), and the Conf box is written as QSL_RCVD (Y/N). This export touches only your WAS log.</p>
+  <p>Download your whole log as an .adi file, for your own logger or a backup. BAND is written, and FREQ when a frequency was logged. The FP number is written into COMMENT as "FP#-1234" (so it round-trips through the import), and the Conf box is written as QSL_RCVD (Y/N). This export touches only your WAS log.</p>
   <p><a class="btn" href="index.php?action=export_adif">Export ADIF</a></p>
   </div>
 </section>
@@ -1201,14 +1260,15 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
     <input type="hidden" name="action" value="dx_edit_save">
     <input type="hidden" name="id" value="<?php echo (int)$dxEditRow['id']; ?>">
     <table class="log">
-      <tr><th>Call</th><th>Date</th><th>UTC</th><th>Sent RST</th><th>Rcvd RST</th><th>KHz</th><th>Mode</th><th>Name</th><th>Country</th><th>FP#</th><th>Comment</th><th>Conf</th><th></th></tr>
+      <tr><th>Call</th><th>Date</th><th>UTC</th><th>Sent RST</th><th>Rcvd RST</th><th>Band</th><th>KHz</th><th>Mode</th><th>Name</th><th>Country</th><th>FP#</th><th>Comment</th><th>Conf</th><th></th></tr>
       <tr>
         <td><input name="callsign" value="<?php echo fpwas_esc($dxEditRow['callsign']); ?>" size="8" required></td>
         <td><input name="qso_date" type="date" value="<?php echo fpwas_esc($dxEditRow['qso_date']); ?>" required></td>
         <td><input name="utc" value="<?php echo fpwas_esc($dxEditRow['utc']); ?>" size="4" required></td>
         <td><input name="rst_sent" value="<?php echo fpwas_esc($dxEditRow['rst_sent']); ?>" size="3" required></td>
         <td><input name="rst_rcvd" value="<?php echo fpwas_esc($dxEditRow['rst_rcvd']); ?>" size="3" required></td>
-        <td><input name="khz" value="<?php echo fpwas_esc($dxEditRow['khz']); ?>" size="7" required></td>
+        <td><select name="band" required><option value="">--</option><?php foreach ($bands as $b): ?><option<?php echo (isset($dxEditRow['band']) ? $dxEditRow['band'] : '') === $b ? ' selected' : ''; ?>><?php echo $b; ?></option><?php endforeach; ?></select></td>
+        <td><input name="khz" value="<?php echo fpwas_esc($dxEditRow['khz']); ?>" size="7" placeholder="optional"></td>
         <td><select name="mode"><?php foreach ($modes as $m): ?><option<?php echo $dxEditRow['mode'] === $m ? ' selected' : ''; ?>><?php echo $m; ?></option><?php endforeach; ?></select></td>
         <td><input name="name" value="<?php echo fpwas_esc($dxEditRow['name']); ?>" size="8"></td>
         <td><input name="country" value="<?php echo fpwas_esc($dxEditRow['country']); ?>" size="12" required></td>
@@ -1225,14 +1285,15 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
   <form method="post" action="index.php" class="qso-form">
     <input type="hidden" name="action" value="dx_add">
     <table class="log">
-      <tr><th>Call</th><th>Date</th><th>UTC</th><th>Sent RST</th><th>Rcvd RST</th><th>KHz</th><th>Mode</th><th>Name</th><th>Country</th><th>FP#</th><th>Comment</th><th>Conf</th><th></th></tr>
+      <tr><th>Call</th><th>Date</th><th>UTC</th><th>Sent RST</th><th>Rcvd RST</th><th>Band</th><th>KHz</th><th>Mode</th><th>Name</th><th>Country</th><th>FP#</th><th>Comment</th><th>Conf</th><th></th></tr>
       <tr class="add-row">
         <td><input name="callsign" size="8" placeholder="Call" required></td>
         <td><input name="qso_date" type="date" value="<?php echo date('Y-m-d'); ?>" required></td>
         <td><input name="utc" size="4" placeholder="0000" required></td>
         <td><input name="rst_sent" size="3" placeholder="599" required></td>
         <td><input name="rst_rcvd" size="3" placeholder="599" required></td>
-        <td><input name="khz" size="7" placeholder="14074" required></td>
+        <td><select name="band" required><option value="">--</option><?php foreach ($bands as $b): ?><option><?php echo $b; ?></option><?php endforeach; ?></select></td>
+        <td><input name="khz" size="7" placeholder="14074 (optional)"></td>
         <td><select name="mode"><?php foreach ($modes as $m): ?><option><?php echo $m; ?></option><?php endforeach; ?></select></td>
         <td><input name="name" size="8" placeholder="Name"></td>
         <td><input name="country" size="12" placeholder="England" required></td>
@@ -1244,7 +1305,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
     </table>
   </form>
   <table class="log">
-    <tr><th>Call</th><th>Date</th><th>UTC</th><th>Sent RST</th><th>Rcvd RST</th><th>KHz</th><th>Mode</th><th>Name</th><th>Country</th><th>FP#</th><th>Comment</th><th>Conf</th><th>Edit / Delete</th></tr>
+    <tr><th>Call</th><th>Date</th><th>UTC</th><th>Sent RST</th><th>Rcvd RST</th><th>Band</th><th>KHz</th><th>Mode</th><th>Name</th><th>Country</th><th>FP#</th><th>Comment</th><th>Conf</th><th>Edit / Delete</th></tr>
       <?php foreach ($dxQsos as $q): ?>
       <?php $dxCounts = true; // a DX QSO counts with or without an FP# (v4.4) ?>
       <?php $dxIsJav = trim((string)$q['fp']) === ''; ?>
@@ -1254,6 +1315,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
         <td><?php echo fpwas_esc($q['utc']); ?></td>
         <td><?php echo fpwas_esc($q['rst_sent']); ?></td>
         <td><?php echo fpwas_esc($q['rst_rcvd']); ?></td>
+        <td><?php echo fpwas_esc(isset($q['band']) ? $q['band'] : ''); ?></td>
         <td><?php echo fpwas_esc($q['khz']); ?></td>
         <td><?php echo fpwas_esc($q['mode']); ?></td>
         <td><?php echo fpwas_esc($q['name']); ?></td>
@@ -1278,7 +1340,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
       </tr>
       <?php endforeach; ?>
       <?php if (empty($dxQsos)): ?>
-      <tr><td colspan="13">No DX QSOs logged yet. Add your first one above, or import an ADIF file below.</td></tr>
+      <tr><td colspan="14">No DX QSOs logged yet. Add your first one above, or import an ADIF file below.</td></tr>
       <?php endif; ?>
   </table>
   <?php if (!empty($dxQsos)): ?>
@@ -1418,7 +1480,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
   <?php endif; ?>
 
   <h3>Import DX ADIF</h3>
-  <p>Log DX elsewhere? Upload an .adi file from your logger (up to 2 MB, 5000 QSOs per import). CALL, date, time, RSTs, frequency, mode, name, COUNTRY (or DXCC) and comment are imported. A QSO already in your DX log (same call, date and UTC) is skipped as a duplicate. Records that fail the same checks as a manual entry are skipped and listed. If a record has no FP number it is still imported and it counts &mdash; edit it afterwards to add the FP# so it also counts toward Sky Dancers. This import touches only your DX log, never the WAS log.</p>
+  <p>Log DX elsewhere? Upload an .adi file from your logger (up to 2 MB, 5000 QSOs per import). CALL, date, time, RSTs, band (or frequency), mode, name, COUNTRY (or DXCC) and comment are imported. The band is required &mdash; a record with a BAND field uses it, otherwise the band is worked out from FREQ, and a record with neither is skipped. The exact frequency is optional. A QSO already in your DX log (same call, date and UTC) is skipped as a duplicate. Records that fail the same checks as a manual entry are skipped and listed. If a record has no FP number it is still imported and it counts &mdash; edit it afterwards to add the FP# so it also counts toward Sky Dancers. This import touches only your DX log, never the WAS log.</p>
   <form method="post" action="index.php" enctype="multipart/form-data" class="import-form">
     <input type="hidden" name="action" value="dx_import_adif">
     <label>ADIF file (.adi) <input name="adif" type="file" accept=".adi" required></label>
@@ -1426,7 +1488,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
   </form>
 
   <h3>Export DX ADIF</h3>
-  <p>Download your whole DX log as an .adi file, for your own logger or a backup. COUNTRY is written, the FP number is written into COMMENT as "FP#-1234" (so it round-trips through the DX import), and the Conf box is written as QSL_RCVD (Y/N). This export touches only your DX log.</p>
+  <p>Download your whole DX log as an .adi file, for your own logger or a backup. BAND is written, and FREQ when a frequency was logged. COUNTRY is written, the FP number is written into COMMENT as "FP#-1234" (so it round-trips through the DX import), and the Conf box is written as QSL_RCVD (Y/N). This export touches only your DX log.</p>
   <p><a class="btn" href="index.php?action=export_dx_adif">Export DX ADIF</a></p>
   </div>
 </section>
