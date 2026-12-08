@@ -951,18 +951,26 @@ $myConus = false;
 $myYearConus = false;
 $conusWorked = array();
 $conusWorkedYear = array();
-// Yearly awards (v4.7.0): the selected calendar year,
-// defaulting to the current year. One QSO can count
+// Yearly awards (v4.7.0): the selected calendar year.
+// v4.7.1: it defaults to the most recent year the member
+// has QSOs in when the current year has none; an
+// explicitly picked year always wins. One QSO can count
 // toward several awards at once, so the yearly views sit
 // alongside the standard ones, not instead of them.
 $curYear = (int)date('Y');
 $selYear = $curYear;
+$yearRequested = false;
 if (isset($_GET['year']) && preg_match('/^\d{4}$/', (string)$_GET['year'])) {
     $y = (int)$_GET['year'];
-    if ($y >= 2000 && $y <= $curYear) { $selYear = $y; }
+    if ($y >= 2000 && $y <= $curYear) { $selYear = $y; $yearRequested = true; }
 }
 $yearOptions = array($curYear);
 $dxYearOptions = array($curYear);
+$wasQsoYears = array();
+$dxQsoYears = array();
+$yearQsoTotal = 0; $yearQsoNoSpc = 0;
+$yearDxQsoTotal = 0; $yearDxQsoNoCountry = 0;
+$stdQsoNoSpc = 0;
 $yearWorked = array();
 $myYearApp = null;
 $myYearGpAwards = array();
@@ -1005,11 +1013,26 @@ if ($me) {
     // year selector lists the years this member has QSOs
     // in, plus the current year and the selected year, so
     // the selection is always in the list.
-    $yearOptions = fpwas_years_with_qsos($pdo, $me['call'], $me['fpn']);
+    // v4.7.1: keep the raw year lists (years the member
+    // has QSOs in) so the yearly view can default to the
+    // most recent year with QSOs when the current year
+    // has none - otherwise a member whose log is all from
+    // earlier years sees a bare 0/50 for the current year
+    // and thinks the yearly award is broken. An
+    // explicitly picked year always wins.
+    $wasQsoYears = fpwas_years_with_qsos($pdo, $me['call'], $me['fpn']);
+    $dxQsoYears = fpwas_dx_years_with_qsos($pdo, $me['call'], $me['fpn']);
+    if (!$yearRequested) {
+        $allQsoYears = array_unique(array_merge($wasQsoYears, $dxQsoYears));
+        if (!empty($allQsoYears) && !in_array($curYear, $allQsoYears, true)) {
+            $selYear = max($allQsoYears);
+        }
+    }
+    $yearOptions = $wasQsoYears;
     if (!in_array($curYear, $yearOptions, true)) { $yearOptions[] = $curYear; }
     if (!in_array($selYear, $yearOptions, true)) { $yearOptions[] = $selYear; }
     rsort($yearOptions);
-    $dxYearOptions = fpwas_dx_years_with_qsos($pdo, $me['call'], $me['fpn']);
+    $dxYearOptions = $dxQsoYears;
     if (!in_array($curYear, $dxYearOptions, true)) { $dxYearOptions[] = $curYear; }
     if (!in_array($selYear, $dxYearOptions, true)) { $dxYearOptions[] = $selYear; }
     rsort($dxYearOptions);
@@ -1024,6 +1047,33 @@ if ($me) {
     $stmt->execute(array(':c' => $me['call'], ':f' => $me['fpn'], ':y' => $selYear));
     $myYearDxApp = $stmt->fetch();
     $myYearSdAwards = fpwas_my_special_awards($pdo, $me['call'], $me['fpn'], 'sky_dancers', $selYear);
+    // v4.7.1: plain-English yearly notes - how many QSOs
+    // the member has in the selected year, and how many
+    // of them have no usable state (WAS) or country (DX)
+    // and so cannot count toward any award. A 0/50 must
+    // never be silent when QSOs exist but cannot count.
+    // Same for the standard award: QSOs on/after the
+    // cutoff with no usable state cannot count either.
+    $yearQsoTotal = 0; $yearQsoNoSpc = 0;
+    foreach ($qsos as $q) {
+        $d = trim((string)$q['qso_date']);
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $d)) { continue; }
+        if ((int)substr($d, 0, 4) !== $selYear) { continue; }
+        $yearQsoTotal++;
+        if (!fpwas_countable_spc($q['spc'])) { $yearQsoNoSpc++; }
+    }
+    $yearDxQsoTotal = 0; $yearDxQsoNoCountry = 0;
+    foreach ($dxQsos as $q) {
+        $d = trim((string)$q['qso_date']);
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $d)) { continue; }
+        if ((int)substr($d, 0, 4) !== $selYear) { continue; }
+        $yearDxQsoTotal++;
+        if (fpwas_dx_norm_country($q['country']) === '') { $yearDxQsoNoCountry++; }
+    }
+    $stdQsoNoSpc = 0;
+    foreach ($qsos as $q) {
+        if (fpwas_counts_from($q['qso_date']) && !fpwas_countable_spc($q['spc'])) { $stdQsoNoSpc++; }
+    }
     // CONUS mini award (v4.7.0): auto-issued at 48/48, so
     // the check runs here, when the progress is computed -
     // the award appears the moment the member looks at the
@@ -1367,6 +1417,9 @@ $yearConusHolders = $pdo->query(
     <strong><?php echo $confirmedCount; ?></strong> of those confirmed &nbsp;&middot;&nbsp;
     <strong><?php echo count($needed); ?></strong> still needed.
   </p>
+  <?php if ($stdQsoNoSpc > 0): ?>
+    <div class="notice box"><p><strong><?php echo $stdQsoNoSpc; ?> of your QSOs dated on or after 8 December 2026 have no usable state</strong> and cannot count toward this award. Re-import them with STATE, or enable the QRZ lookup so the state is filled in automatically.</p></div>
+  <?php endif; ?>
   <?php if (!empty($needed)): ?>
     <p>Still needed: <strong><?php echo fpwas_esc(implode(', ', $needed)); ?></strong></p>
   <?php else: ?>
@@ -1509,6 +1562,11 @@ $yearConusHolders = $pdo->query(
     </select></label>
     <button type="submit" class="btn btn-small">Show year</button>
   </form>
+  <?php if ($yearQsoTotal === 0): ?>
+    <div class="notice box"><p><strong>No QSOs logged in <?php echo $selYear; ?> yet.</strong><?php if (!empty($wasQsoYears)): ?> Your QSOs are from <?php echo fpwas_esc(implode(', ', $wasQsoYears)); ?> &mdash; pick one of those years to see that year's progress.<?php else: ?> Log some QSOs to start working toward WAS-<?php echo $selYear; ?>.<?php endif; ?></p></div>
+  <?php elseif ($yearQsoNoSpc > 0): ?>
+    <div class="notice box"><p><strong><?php echo $yearQsoNoSpc; ?> of your <?php echo $yearQsoTotal; ?> QSOs in <?php echo $selYear; ?> have no usable state</strong> and cannot count toward any award. Re-import them with STATE, or enable the QRZ lookup so the state is filled in automatically.</p></div>
+  <?php endif; ?>
   <?php
     $yearWorkedCount = count($yearWorked);
     $yearNeeded = array();
@@ -1924,6 +1982,11 @@ $yearConusHolders = $pdo->query(
     </select></label>
     <button type="submit" class="btn btn-small">Show year</button>
   </form>
+  <?php if ($yearDxQsoTotal === 0): ?>
+    <div class="notice box"><p><strong>No DX QSOs logged in <?php echo $selYear; ?> yet.</strong><?php if (!empty($dxQsoYears)): ?> Your DX QSOs are from <?php echo fpwas_esc(implode(', ', $dxQsoYears)); ?> &mdash; pick one of those years to see that year's progress.<?php else: ?> Log some DX QSOs to start working toward DX-<?php echo $selYear; ?>.<?php endif; ?></p></div>
+  <?php elseif ($yearDxQsoNoCountry > 0): ?>
+    <div class="notice box"><p><strong><?php echo $yearDxQsoNoCountry; ?> of your <?php echo $yearDxQsoTotal; ?> DX QSOs in <?php echo $selYear; ?> have no usable country</strong> and cannot count toward any award. Re-import them with COUNTRY, or enable the QRZ lookup so the country is filled in automatically.</p></div>
+  <?php endif; ?>
   <?php
     $dxYearCount = count($dxWorkedYear);
     $dxYearFpCount = fpwas_count_with_fp($dxWorkedYear);

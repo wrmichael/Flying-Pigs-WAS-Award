@@ -329,7 +329,7 @@ body { background: #f4efe4; font-family: Georgia, "Times New Roman", serif; marg
 .cert-pig { font-size: 64px; line-height: 1; }
 .cert-pigs-wrap { margin: 0 0 4px; }
 .cert-pigs { width: 320px; max-width: 92%; height: auto; }
-.cert-uspig { width: 200px; max-width: 70%; height: auto; }
+.cert-uspig { width: 192px; height: 192px; max-width: 100%; }
 .cert-club { font-size: 22px; font-weight: bold; letter-spacing: .06em; color: #7a5a00; margin: 10px 0 0; text-transform: uppercase; }
 .cert-station { color: #7a7264; margin: 4px 0 18px; letter-spacing: .12em; }
 .cert-title { font-size: 34px; color: #b57f16; margin: 0 0 18px; letter-spacing: .04em; }

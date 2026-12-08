@@ -2,6 +2,14 @@
 // ============================================================
 // Flying Pigs Worked All States (WAS) Award - configuration
 // Edit the values in this file to suit your hosting.
+// Version 4.7.1: the yearly view defaults to the most
+// recent year the member has QSOs in when the current
+// year has none (an explicitly picked year always wins),
+// and the yearly (and standard) views now say plainly
+// when a selected year has no QSOs, or when QSOs in that
+// year have no usable state/country and cannot count;
+// plus the Uncle Sam pig is now a square ~2" x 2" badge
+// (192 x 192 px) wherever it marks the CONUS achievement.
 // Version 4.7.0: only QSOs dated 2026-12-08 (the award's
 // launch) or later count toward the standard WAS/DX awards
 // (and the Golden Pig / Sky Dancers, which derive from the
@@ -184,7 +192,7 @@ if (!defined('FPWAS_QRZ_PASSWORD')) { define('FPWAS_QRZ_PASSWORD', ''); }
 if (!defined('FPWAS_QRZ_API_KEY')) { define('FPWAS_QRZ_API_KEY', ''); }
 if (!defined('FPWAS_QRZ_CACHE_DAYS')) { define('FPWAS_QRZ_CACHE_DAYS', 180); }
 if (!defined('FPWAS_QRZ_TIMEOUT')) { define('FPWAS_QRZ_TIMEOUT', 10); }
-if (!defined('FPWAS_QRZ_AGENT')) { define('FPWAS_QRZ_AGENT', 'FlyingPigsWAS/4.7.0'); }
+if (!defined('FPWAS_QRZ_AGENT')) { define('FPWAS_QRZ_AGENT', 'FlyingPigsWAS/4.7.1'); }
 
 // --- Mail -----------------------------------------------------
 // "From" address for the emails this system sends (account

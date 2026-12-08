@@ -1,7 +1,20 @@
 FLYING PIGS WORKED ALL STATES (WAS) AWARD - PHP + SQLite
-Version 4.7.0
+Version 4.7.1
 Club station W8PIG - Flying Pigs International QRP Club
 ========================================================
+
+v4.7.1: the yearly view now defaults to the most recent year
+you have QSOs in when the current year has none (an
+explicitly picked year always wins), so a logbook from
+earlier years no longer opens on a bare 0/50 for the
+current year. And the yearly (and standard) views now say
+plainly when a selected year has no QSOs, or when QSOs in
+that year have no usable state (WAS) or country (DX) and
+cannot count toward any award - a 0/50 is never silent.
+Plus the Uncle Sam pig is now a square ~2" x 2" badge
+(192 x 192 px) wherever it marks the Worked All CONUS
+achievement: the badge next to the CONUS progress line
+and the motif on the CONUS certificate.
 
 v4.7.0: only QSOs dated 8 December 2026 or later count
 toward the standard Worked All States and DX awards (and
@@ -654,6 +667,28 @@ INSTALL
 
 7. Visit https://fpqrp.org/was/ and request a password
    with your callsign, FP number and email. Oink.
+
+UPGRADING FROM V4.7.0
+----------------------
+- Replace the v4.7.0 files with the v4.7.1 files (keep your
+  was.sqlite database - do not delete it). No manual
+  database change is needed. Existing users, QSOs,
+  applications and certificates are untouched.
+- Yearly view default: the yearly WAS / DX / CONUS views
+  now open on the most recent year you have QSOs in when
+  the current year has none. Picking a year in the
+  dropdown still shows that year's progress.
+- Plain-English yearly notes: when the selected year has
+  no QSOs, the page says so and lists the years you do
+  have QSOs in. When QSOs in the selected year have no
+  usable state (WAS) or country (DX) and so cannot count,
+  the page says how many are affected and points at the
+  fix (re-import with STATE / COUNTRY, or enable the QRZ
+  lookup).
+- CONUS badge: the Uncle Sam pig is now a square ~2" x 2"
+  badge (192 x 192 px) next to the CONUS progress line
+  and on the CONUS certificate. The dancing-pigs motif on
+  the Golden Pig / Sky Dancers certificates is unchanged.
 
 UPGRADING FROM V4.6.1
 ----------------------

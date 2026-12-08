@@ -1426,7 +1426,7 @@ function fpwas_maybe_issue_conus(PDO $pdo, $ownerCall, $ownerFpn, $name, $year =
 // certificate, conus-badge-svg on the WAS page.
 function fpwas_uncle_sam_pig_svg($class = 'cert-uspig') {
     $star = 'M 0 -6 L 1.6 -1.6 L 6 0 L 1.6 1.6 L 0 6 L -1.6 1.6 L -6 0 L -1.6 -1.6 Z';
-    return '<svg class="' . fpwas_esc($class) . '" viewBox="0 0 210 155" role="img" aria-label="Winged flying pig dressed as Uncle Sam" xmlns="http://www.w3.org/2000/svg">'
+    return '<svg class="' . fpwas_esc($class) . '" viewBox="0 -27 210 210" role="img" aria-label="Winged flying pig dressed as Uncle Sam" xmlns="http://www.w3.org/2000/svg">'
         // gold stars around the pig
         . '<path d="' . $star . '" transform="translate(57,46)" fill="#c9a227"/>'
         . '<path d="' . $star . '" transform="translate(171,40) scale(0.8)" fill="#c9a227"/>'
