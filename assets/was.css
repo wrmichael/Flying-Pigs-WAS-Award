@@ -270,7 +270,9 @@ table.log input, table.log select { padding: 4px; font-size: 14px; max-width: 10
 .subtab-panel { padding-top: 4px; }
 .subtab-panel[hidden] { display: none; }
 
-/* Year tabs at the top of the Yearly Awards tab (v4.7.2): one
+/* Year tabs at the top of the Yearly WAS Awards tab (v4.7.2;
+   tab renamed v4.7.3; the row wraps to a second row when there
+   are more years than fit): one
    tab per year with QSOs, plus the current year. These are
    plain links (a full reload with ?tab=yearly&year=), not the
    JS sub-tab buttons, so they are styled separately. */

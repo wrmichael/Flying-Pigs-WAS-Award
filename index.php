@@ -1284,7 +1284,7 @@ $yearConusHolders = $pdo->query(
 <div class="tabs" role="tablist">
   <button type="button" class="tab-btn<?php echo $activeTab === 'was' ? ' active' : ''; ?>" data-tab="tab-was" role="tab" aria-selected="<?php echo $activeTab === 'was' ? 'true' : 'false'; ?>">WAS Award</button>
   <button type="button" class="tab-btn<?php echo $activeTab === 'dx' ? ' active' : ''; ?>" data-tab="tab-dx" role="tab" aria-selected="<?php echo $activeTab === 'dx' ? 'true' : 'false'; ?>">DX Award</button>
-  <button type="button" class="tab-btn<?php echo $activeTab === 'yearly' ? ' active' : ''; ?>" data-tab="tab-yearly" role="tab" aria-selected="<?php echo $activeTab === 'yearly' ? 'true' : 'false'; ?>">Yearly Awards</button>
+  <button type="button" class="tab-btn<?php echo $activeTab === 'yearly' ? ' active' : ''; ?>" data-tab="tab-yearly" role="tab" aria-selected="<?php echo $activeTab === 'yearly' ? 'true' : 'false'; ?>">Yearly WAS Awards</button>
 </div>
 <section class="panel tab-panel" id="tab-was" role="tabpanel"<?php echo $activeTab === 'was' ? '' : ' hidden'; ?>>
   <h2>Worked All States logbook for <?php echo fpwas_esc($me['call']); ?></h2>
@@ -1341,7 +1341,7 @@ $yearConusHolders = $pdo->query(
   <?php endif; ?>
 
   <h3>Logbook</h3>
-  <p class="fine">Only QSOs dated <strong>8 December 2026 or later</strong> count toward the award &mdash; the program launched on that date. Older QSOs stay in your logbook but do not count, and are shown muted. A QSO dated in an earlier year can still count toward that year's yearly award (WAS-2025, WAS-2026, &hellip;) &mdash; see the Yearly Awards tab.</p>
+  <p class="fine">Only QSOs dated <strong>8 December 2026 or later</strong> count toward the award &mdash; the program launched on that date. Older QSOs stay in your logbook but do not count, and are shown muted. A QSO dated in an earlier year can still count toward that year's yearly award (WAS-2025, WAS-2026, &hellip;) &mdash; see the Yearly WAS Awards tab.</p>
   <form method="post" action="index.php" class="qso-form">
     <input type="hidden" name="action" value="add">
     <table class="log">
@@ -1420,7 +1420,7 @@ $yearConusHolders = $pdo->query(
   <div class="subtab-panel" id="subtab-was-map" data-subtab="map" role="tabpanel"<?php echo $activeSubtab === 'map' ? '' : ' hidden'; ?>>
 
   <h3>Your progress</h3>
-  <p class="fine">Only QSOs dated <strong>8 December 2026 or later</strong> count toward this award &mdash; the program launched on that date. Older QSOs are in your logbook but do not count here. They can still count toward a yearly award &mdash; see the Yearly Awards tab.</p>
+  <p class="fine">Only QSOs dated <strong>8 December 2026 or later</strong> count toward this award &mdash; the program launched on that date. Older QSOs are in your logbook but do not count here. They can still count toward a yearly award &mdash; see the Yearly WAS Awards tab.</p>
   <p class="summary-line">
     <strong><?php echo $workedCount; ?></strong> states worked &nbsp;&middot;&nbsp;
     <strong><?php echo $fpWorkedCount; ?></strong> of those with an FP# &nbsp;&middot;&nbsp;
@@ -1669,7 +1669,7 @@ $yearConusHolders = $pdo->query(
   <?php endif; ?>
 
   <h3>DX logbook</h3>
-  <p class="fine">Only QSOs dated <strong>8 December 2026 or later</strong> count toward the award &mdash; the program launched on that date. Older QSOs stay in your logbook but do not count, and are shown muted. A QSO dated in an earlier year can still count toward that year's yearly DX award (DX-2025, DX-2026, &hellip;) &mdash; see the Yearly Awards tab.</p>
+  <p class="fine">Only QSOs dated <strong>8 December 2026 or later</strong> count toward the award &mdash; the program launched on that date. Older QSOs stay in your logbook but do not count, and are shown muted. A QSO dated in an earlier year can still count toward that year's yearly DX award (DX-2025, DX-2026, &hellip;) &mdash; see the Yearly WAS Awards tab.</p>
   <form method="post" action="index.php" class="qso-form">
     <input type="hidden" name="action" value="dx_add">
     <table class="log">
@@ -1745,7 +1745,7 @@ $yearConusHolders = $pdo->query(
   <div class="subtab-panel" id="subtab-dx-map" data-subtab="map" role="tabpanel"<?php echo $activeSubtab === 'map' ? '' : ' hidden'; ?>>
 
   <h3>Your DX progress</h3>
-  <p class="fine">Only QSOs dated <strong>8 December 2026 or later</strong> count toward this award &mdash; the program launched on that date. Older QSOs are in your logbook but do not count here. They can still count toward a yearly DX award &mdash; see the Yearly Awards tab.</p>
+  <p class="fine">Only QSOs dated <strong>8 December 2026 or later</strong> count toward this award &mdash; the program launched on that date. Older QSOs are in your logbook but do not count here. They can still count toward a yearly DX award &mdash; see the Yearly WAS Awards tab.</p>
   <p class="summary-line">
     <strong><?php echo $dxCount; ?></strong> countries worked &nbsp;&middot;&nbsp;
     <strong><?php echo $dxFpCount; ?></strong> of those with an FP# &nbsp;&middot;&nbsp;
@@ -1886,7 +1886,7 @@ $yearConusHolders = $pdo->query(
   </div>
 </section>
 <section class="panel tab-panel" id="tab-yearly" role="tabpanel"<?php echo $activeTab === 'yearly' ? '' : ' hidden'; ?>>
-  <h2>Yearly Awards for <?php echo fpwas_esc($me['call']); ?> &mdash; <?php echo $selYear; ?></h2>
+  <h2>Yearly WAS Awards for <?php echo fpwas_esc($me['call']); ?> &mdash; <?php echo $selYear; ?></h2>
   <p>Work all 50 states, or reach a DX level, with QSOs dated within one calendar year. A yearly award counts only QSOs from that year &mdash; the 8 December 2026 cutoff does <strong>not</strong> apply here, so a QSO from March 2026 counts for WAS-2026. One QSO can count toward several awards at once: the same contact can count for the standard award and for its year's award. The yearly awards share your WAS and DX logbooks &mdash; nothing is logged twice.</p>
   <div class="year-tabs" role="tablist" aria-label="Year">
     <?php foreach ($yearTabYears as $yt): ?>

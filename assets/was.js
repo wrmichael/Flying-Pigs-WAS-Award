@@ -1,7 +1,7 @@
 // Flying Pigs WAS Award - small helpers.
 // The Conf checkbox in each log row submits its own form when
 // changed; delete and apply already confirm inline in the HTML.
-// Tabs (WAS Award / DX Award / Yearly Awards) and their sub-tabs (Logbook /
+// Tabs (WAS Award / DX Award / Yearly WAS Awards) and their sub-tabs (Logbook /
 // Map / ADIF Import / Export, inside each award) and the
 // display theme live here too. The theme is a class on <body>
 // and is remembered in localStorage, so it applies on the
@@ -14,7 +14,7 @@
     el.addEventListener('input', function () { el.value = el.value.toUpperCase(); });
   });
 
-  // ---- Tabs (WAS Award / DX Award / Yearly Awards) ----
+  // ---- Tabs (WAS Award / DX Award / Yearly WAS Awards) ----
   // Top-level: one panel visible at a time, WAS Award by
   // default (the server also sets the active tab from
   // ?tab=, so a POST redirect lands on the right tab).

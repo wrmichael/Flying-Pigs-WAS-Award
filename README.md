@@ -1,6 +1,11 @@
 # Flying Pigs Worked All States (WAS) Award — PHP + SQLite
 
-Version 4.7.2 — Club station W8PIG, Flying Pigs International QRP Club
+Version 4.7.3 — Club station W8PIG, Flying Pigs International QRP Club
+
+**v4.7.3:** the top-level yearly tab is renamed **Yearly WAS Awards** (same tab,
+same `?tab=yearly` address — only the label changed), and the year tabs at the top
+now wrap onto a second row when there are more years than fit on one row, so every
+year stays visible and clickable. No counting rule changed.
 
 **v4.7.2:** the yearly awards now have their own top-level **Yearly Awards** tab,
 with year tabs at the top (one per year you have QSOs in, plus the current year)
@@ -507,6 +512,18 @@ Download PNG buttons on the certificate page.
 
 7. Visit `https://fpqrp.org/was/` and request a password with your callsign, FP number
    and email. Oink.
+
+## Upgrading from v4.7.2
+
+- Replace the v4.7.2 files with the v4.7.3 files (keep your `was.sqlite` database — do not
+  delete it). **No manual database change is needed.** Existing users, QSOs,
+  applications and certificates are untouched.
+- **Tab renamed:** the top-level **Yearly Awards** tab is now called **Yearly WAS Awards**
+  (same tab, same `?tab=yearly` address — only the label changed). The fine print on the
+  standard views points at the new name.
+- **Year tabs wrap:** when there are more year tabs than fit on one row, they now flow
+  onto a second row instead of overflowing, so every year stays visible and clickable.
+- **Counting unchanged:** no counting rule changed in this release.
 
 ## Upgrading from v4.7.1
 
