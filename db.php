@@ -250,6 +250,30 @@ function fpwas_create_schema(PDO $pdo) {
     $pdo->exec("CREATE INDEX IF NOT EXISTS idx_special_type ON special_awards(award_type)");
     $pdo->exec("CREATE INDEX IF NOT EXISTS idx_special_applicant ON special_awards(applicant_call, applicant_fpn)");
 
+    // QRZ lookup cache (v4.6): one row per worked callsign, filled in
+    // from the QRZ XML API. A row is used when it is younger than
+    // FPWAS_QRZ_CACHE_DAYS (default 180, about six months); an older
+    // row is ignored and re-fetched. state/name/country may be empty
+    // (a non-US callsign has no state; a callsign QRZ knows nothing
+    // about returns nothing) - an empty-but-fresh row still counts as
+    // "looked up", so QRZ is not asked again for that callsign until
+    // it goes stale. Callsigns are stored upper case, no portable
+    // suffix (K1ABC/P is cached as K1ABC). The table is created
+    // empty and fills up as lookups happen; deleting rows is safe
+    // at any time (the next lookup for that callsign just goes to
+    // QRZ again). Created by fpwas_create_schema() with CREATE
+    // TABLE IF NOT EXISTS, so an existing live database gains this
+    // table on the next page load after the v4.6 files are uploaded
+    // - no manual migration, and existing users, QSOs and
+    // applications are untouched.
+    $pdo->exec("CREATE TABLE IF NOT EXISTS qrz_cache (
+        callsign   TEXT NOT NULL PRIMARY KEY,
+        state      TEXT NOT NULL DEFAULT '',
+        name       TEXT NOT NULL DEFAULT '',
+        country    TEXT NOT NULL DEFAULT '',
+        fetched_at INTEGER NOT NULL DEFAULT 0
+    )");
+
     // Self-contained award accounts (v2). A member requests
     // access with callsign + FP number + email; the system
     // emails them a random password and stores ONLY its

@@ -1,6 +1,27 @@
 # Flying Pigs Worked All States (WAS) Award — PHP + SQLite
 
-Version 4.5 — Club station W8PIG, Flying Pigs International QRP Club
+Version 4.6 — Club station W8PIG, Flying Pigs International QRP Club
+
+**v4.6:** a QSO with no STATE (WAS) or no COUNTRY (DX) can now have it filled
+in from **QRZ**. The lookup runs only when the state/country is missing — a
+STATE the log file gives or the member types in is always taken as accurate
+and is never looked up. The chain is: an internal `qrz_cache` table first
+(callsign, state, name, country, fetched_at; an entry younger than 180 days
+is used without calling QRZ at all), then the QRZ XML API, and a fresh QRZ
+result is saved in the cache. It applies to ADIF import (WAS and DX — the
+import result says how many states/countries were filled in) and to the
+hand-entered add/edit forms (leave SPC or Country blank and it is filled in
+on save). The QRZ credentials belong in server-only `config.local.php`,
+never in the repo: the QRZ XML API has **no static API key** — it logs in
+with a QRZ username and password and returns a session key, so the real
+credentials are `FPWAS_QRZ_USERNAME` and `FPWAS_QRZ_PASSWORD`. A value
+stored as `FPWAS_QRZ_API_KEY` is tried as a session key when no
+username/password are set (best effort only — session keys expire, so
+username/password is the reliable way). If no credentials are set, QRZ
+lookup is simply off and a record with no state still fails validation
+exactly as before. Upgrading from v4.5 needs no manual database change —
+the `qrz_cache` table is created automatically on the first page load, and
+existing users, QSOs and applications are untouched.
 
 **v4.5:** the **band is now the required field** on a QSO, and the exact frequency is
 **optional**. The logbook form has a Band dropdown (160M–6M) and a Frequency box
@@ -304,6 +325,13 @@ copy.
   band, mode or SPC is skipped and listed with the reason. A record that is already
   in the member's log (same call, date and UTC) is skipped as a duplicate. Import only
   ever touches the logged-in member's own log.
+- QRZ lookup (v4.6): a record with no STATE (WAS) or no COUNTRY (DX) has it filled in
+  from QRZ before validation — the lookup checks an internal `qrz_cache` table first
+  (an entry younger than 180 days is used without calling QRZ), then the QRZ XML API.
+  A STATE the file gives is never looked up. The import summary says how many
+  states/countries were filled in. QRZ needs credentials in server-only
+  `config.local.php` (see "Upgrading from v4.5"); with none set the lookup is off and
+  a record with no state still fails validation exactly as before.
 - A test file, `was-test-50-states.adi` (in the award folder, not in the GitHub repo),
   imports 50 FT8 QSOs — one per US state, each with a real living FP member and FP# —
   and earns a full 50/50 WAS award. Import it, test the apply/approve/certificate flow,
@@ -407,6 +435,25 @@ copy.
 
 7. Visit `https://fpqrp.org/was/` and request a password with your callsign, FP number
    and email. Oink.
+
+## Upgrading from v4.5
+
+- Replace the v4.5 files with the v4.6 files (keep your `was.sqlite` database — do not
+  delete it). **No manual database change is needed:** a `qrz_cache` table is created
+  automatically the first time any page loads (`CREATE TABLE IF NOT EXISTS`, in `db.php`).
+  Existing users, QSOs, applications and certificates are untouched.
+- QRZ lookup for a missing STATE/COUNTRY is off until credentials are added to
+  server-only `config.local.php` (never in the repo). The QRZ XML API has no static
+  API key — it logs in with a QRZ username and password and returns a session key,
+  so add your QRZ login (a QRZ XML Logbook Data subscription is needed for full data):
+  `define('FPWAS_QRZ_USERNAME', 'YOURCALL');`
+  `define('FPWAS_QRZ_PASSWORD', 'your-qrz-password');`
+  A value stored as `FPWAS_QRZ_API_KEY` is tried as a session key when no username/
+  password are set (best effort only). Optional: `FPWAS_QRZ_CACHE_DAYS` (default 180)
+  changes how long a cached lookup is trusted.
+- The SPC (WAS) and Country (DX) boxes on the add/edit forms are no longer marked
+  required in the browser: leave one blank and it is filled in from QRZ on save.
+  The server still rejects a QSO whose state could not be filled in.
 
 ## Upgrading from v4.4
 

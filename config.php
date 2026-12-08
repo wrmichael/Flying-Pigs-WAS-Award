@@ -2,6 +2,10 @@
 // ============================================================
 // Flying Pigs Worked All States (WAS) Award - configuration
 // Edit the values in this file to suit your hosting.
+// Version 4.6: QRZ lookup for a missing STATE (WAS) or
+// COUNTRY (DX) - cache first, then the QRZ XML API, only
+// when the state/country was not given. Credentials live
+// in server-only config.local.php (see below).
 // Version 4.5: Band is the required field on a QSO and the
 // exact frequency is optional (Wayne: "freq is not
 // important. band is."). ADIF import reads the BAND field
@@ -108,6 +112,37 @@ define('FPWAS_DX_LEVELS', serialize(array(
     array(50, 'Boar'),       // 50 countries
     array(100, 'Flying Pig'),// 100 countries
 )));
+
+// --- QRZ lookup (v4.6) --------------------------------------
+// When a QSO has no STATE (WAS) or no COUNTRY (DX), the
+// system can look the worked callsign up on QRZ and fill it
+// in - but ONLY when the state/country was not given: a
+// STATE the log or the member typed in is always taken as
+// accurate and is never looked up. Lookups check an
+// internal qrz_cache table first (callsign, state, name,
+// country, fetched_at); a cached entry younger than
+// FPWAS_QRZ_CACHE_DAYS (default 180, about six months) is
+// used without calling QRZ at all, and a fresh QRZ result
+// is saved in the cache. The QRZ XML API has no static API
+// key: it logs in with a QRZ username and password and
+// returns a session key, so the real credentials are
+// FPWAS_QRZ_USERNAME and FPWAS_QRZ_PASSWORD.
+// FPWAS_QRZ_API_KEY is tried as a session key when no
+// username/password are set (best effort only - session
+// keys expire, so username/password is the reliable way).
+// ALL of these belong in server-only config.local.php and
+// must NEVER be in the repo or in this shipped file: the
+// defaults below are empty, which simply disables QRZ
+// lookup.
+//   define('FPWAS_QRZ_USERNAME', 'AC9HP');
+//   define('FPWAS_QRZ_PASSWORD', '...');
+//   define('FPWAS_QRZ_API_KEY', '...');  // optional, see above
+if (!defined('FPWAS_QRZ_USERNAME')) { define('FPWAS_QRZ_USERNAME', ''); }
+if (!defined('FPWAS_QRZ_PASSWORD')) { define('FPWAS_QRZ_PASSWORD', ''); }
+if (!defined('FPWAS_QRZ_API_KEY')) { define('FPWAS_QRZ_API_KEY', ''); }
+if (!defined('FPWAS_QRZ_CACHE_DAYS')) { define('FPWAS_QRZ_CACHE_DAYS', 180); }
+if (!defined('FPWAS_QRZ_TIMEOUT')) { define('FPWAS_QRZ_TIMEOUT', 10); }
+if (!defined('FPWAS_QRZ_AGENT')) { define('FPWAS_QRZ_AGENT', 'FlyingPigsWAS/4.6'); }
 
 // --- Mail -----------------------------------------------------
 // "From" address for the emails this system sends (account

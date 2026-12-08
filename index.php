@@ -12,6 +12,7 @@ require_once __DIR__ . '/auth.php';
 fpwas_session_start(); // shared session (single sign-on with the chat)
 fpwas_sso_adopt();     // adopt a login made on the chat
 require_once __DIR__ . '/adif.php';
+require_once __DIR__ . '/qrz.php';
 require_once __DIR__ . '/usmap.php';
 require_once __DIR__ . '/worldmap.php';
 
@@ -241,7 +242,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = isset($_POST['action']) ? $_POST['action'] : '';
 
     if (fpwas_logged_in() && $action === 'add') {
-        list($c, $errs) = fpwas_validate_qso($_POST);
+        // QRZ (v4.6): a blank SPC is filled from the cache or QRZ
+        // before validation. A STATE typed in is never looked up.
+        $in = $_POST;
+        fpwas_qrz_fill_qso($pdo, $in, false);
+        list($c, $errs) = fpwas_validate_qso($in);
         $errors = array_merge($errors, $errs);
         if (empty($errs)) {
             fpwas_insert_qso($pdo, fpwas_me(), $c);
@@ -257,7 +262,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$own->fetch()) {
             $errors[] = 'That QSO is not yours to edit.';
         } else {
-            list($c, $errs) = fpwas_validate_qso($_POST);
+            // QRZ (v4.6): a blank SPC is filled from the cache or
+            // QRZ before validation, as in the add handler above.
+            $in = $_POST;
+            fpwas_qrz_fill_qso($pdo, $in, false);
+            list($c, $errs) = fpwas_validate_qso($in);
             $errors = array_merge($errors, $errs);
             if (empty($errs)) {
                 $stmt = $pdo->prepare(
@@ -304,7 +313,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $me = fpwas_me();
         $result = array(
             'total' => 0, 'imported' => array(), 'duplicates' => array(),
-            'invalid' => array(), 'missing_fp' => array(), 'error' => '',
+            'invalid' => array(), 'missing_fp' => array(), 'qrz_filled' => 0, 'error' => '',
         );
         if (!isset($_FILES['adif']) || !is_array($_FILES['adif']) || $_FILES['adif']['error'] !== UPLOAD_ERR_OK) {
             $result['error'] = 'No ADIF file was uploaded. Choose a .adi file and try again.';
@@ -328,6 +337,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     foreach ($records as $rec) {
                         $q = fpwas_adif_to_qso($rec);
                         $rawCall = isset($rec['CALL']) ? fpwas_normalise_callsign($rec['CALL']) : '';
+                        // QRZ (v4.6): fill a missing STATE from the
+                        // cache or QRZ before validation. A STATE the
+                        // file gave is never looked up; when QRZ
+                        // cannot fill it the record still fails with
+                        // the usual SPC error below.
+                        if (fpwas_qrz_fill_qso($pdo, $q, false)) { $result['qrz_filled']++; }
                         list($c, $errs) = fpwas_validate_qso($q);
                         if (!empty($errs)) {
                             $result['invalid'][] = array(
@@ -404,7 +419,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     } elseif (fpwas_logged_in() && $action === 'dx_add') {
-        list($c, $errs) = fpwas_validate_dx_qso($_POST);
+        // QRZ (v4.6): a blank Country is filled from the cache or
+        // QRZ before validation. A country typed in is never looked up.
+        $in = $_POST;
+        fpwas_qrz_fill_qso($pdo, $in, true);
+        list($c, $errs) = fpwas_validate_dx_qso($in);
         $errors = array_merge($errors, $errs);
         if (empty($errs)) {
             fpwas_insert_dx_qso($pdo, fpwas_me(), $c);
@@ -420,7 +439,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$own->fetch()) {
             $errors[] = 'That DX QSO is not yours to edit.';
         } else {
-            list($c, $errs) = fpwas_validate_dx_qso($_POST);
+            // QRZ (v4.6): a blank Country is filled from the cache
+            // or QRZ before validation, as in the dx_add handler above.
+            $in = $_POST;
+            fpwas_qrz_fill_qso($pdo, $in, true);
+            list($c, $errs) = fpwas_validate_dx_qso($in);
             $errors = array_merge($errors, $errs);
             if (empty($errs)) {
                 $stmt = $pdo->prepare(
@@ -467,7 +490,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $me = fpwas_me();
         $result = array(
             'total' => 0, 'imported' => array(), 'duplicates' => array(),
-            'invalid' => array(), 'missing_fp' => array(), 'error' => '',
+            'invalid' => array(), 'missing_fp' => array(), 'qrz_filled' => 0, 'error' => '',
         );
         if (!isset($_FILES['adif']) || !is_array($_FILES['adif']) || $_FILES['adif']['error'] !== UPLOAD_ERR_OK) {
             $result['error'] = 'No ADIF file was uploaded. Choose a .adi file and try again.';
@@ -491,6 +514,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     foreach ($records as $rec) {
                         $q = fpwas_adif_to_dx_qso($rec);
                         $rawCall = isset($rec['CALL']) ? fpwas_normalise_callsign($rec['CALL']) : '';
+                        // QRZ (v4.6): fill a missing COUNTRY from the
+                        // cache or QRZ before validation, as for WAS
+                        // above.
+                        if (fpwas_qrz_fill_qso($pdo, $q, true)) { $result['qrz_filled']++; }
                         list($c, $errs) = fpwas_validate_dx_qso($q);
                         if (!empty($errs)) {
                             $result['invalid'][] = array(
@@ -984,7 +1011,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
         <td><input name="khz" value="<?php echo fpwas_esc($editRow['khz']); ?>" size="7" placeholder="optional"></td>
         <td><select name="mode"><?php foreach ($modes as $m): ?><option<?php echo $editRow['mode'] === $m ? ' selected' : ''; ?>><?php echo $m; ?></option><?php endforeach; ?></select></td>
         <td><input name="name" value="<?php echo fpwas_esc($editRow['name']); ?>" size="8"></td>
-        <td><input name="spc" value="<?php echo fpwas_esc($editRow['spc']); ?>" size="2" required></td>
+        <td><input name="spc" value="<?php echo fpwas_esc($editRow['spc']); ?>" size="2"></td>
         <td><input name="fp" value="<?php echo fpwas_esc(fpwas_fmt_fp($editRow['fp'])); ?>" size="5"></td>
         <td><input name="comment" value="<?php echo fpwas_esc($editRow['comment']); ?>" size="14"></td>
         <td><input type="checkbox" name="confirmed" value="1"<?php echo (int)$editRow['confirmed'] ? ' checked' : ''; ?>></td>
@@ -992,6 +1019,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
       </tr>
     </table>
   </form>
+  <?php if (fpwas_qrz_enabled()): ?><p class="fine">Leave SPC blank to look the state up on QRZ. A state you type in is never looked up; QRZ is only used when the state is missing.</p><?php endif; ?>
   <?php endif; ?>
 
   <h3>Logbook</h3>
@@ -1009,7 +1037,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
         <td><input name="khz" size="7" placeholder="7117 (optional)"></td>
         <td><select name="mode"><?php foreach ($modes as $m): ?><option><?php echo $m; ?></option><?php endforeach; ?></select></td>
         <td><input name="name" size="8" placeholder="Name"></td>
-        <td><input name="spc" size="2" placeholder="OH" required></td>
+        <td><input name="spc" size="2" placeholder="OH"></td>
         <td><input name="fp" size="5" placeholder="FP#"></td>
         <td><input name="comment" size="14" placeholder="Comment"></td>
         <td><input type="checkbox" name="confirmed" value="1"></td>
@@ -1017,6 +1045,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
       </tr>
     </table>
   </form>
+  <?php if (fpwas_qrz_enabled()): ?><p class="fine">Leave SPC blank to look the state up on QRZ. A state you type in is never looked up; QRZ is only used when the state is missing.</p><?php endif; ?>
   <table class="log">
     <tr><th>Call</th><th>Date</th><th>UTC</th><th>Sent RST</th><th>Rcvd RST</th><th>Band</th><th>KHz</th><th>Mode</th><th>Name</th><th>SPC</th><th>FP#</th><th>Comment</th><th>Conf</th><th>Edit / Delete</th></tr>
       <?php foreach ($qsos as $q): ?>
@@ -1172,6 +1201,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
       <?php echo (int)count($importResult['duplicates']); ?> duplicates skipped,
       <?php echo (int)count($importResult['invalid']); ?> invalid skipped,
       <?php echo (int)count($importResult['missing_fp']); ?> imported without an FP number (logged and counts, but not toward the Golden Pig).
+      <?php if (!empty($importResult['qrz_filled'])): ?> <?php echo (int)$importResult['qrz_filled']; ?> states filled in from QRZ.<?php endif; ?>
       <?php if ($importResult['error'] !== ''): ?> <?php echo fpwas_esc($importResult['error']); ?><?php endif; ?>
       </p>
       <?php if (!empty($importResult['duplicates'])): ?>
@@ -1197,7 +1227,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
   <?php endif; ?>
 
   <h3>Import ADIF</h3>
-  <p>Log elsewhere? Upload an .adi file from your logger (up to 2 MB, 5000 QSOs per import). CALL, date, time, RSTs, band (or frequency), mode, name, state and comment are imported. The band is required &mdash; a record with a BAND field uses it, otherwise the band is worked out from FREQ, and a record with neither is skipped. The exact frequency is optional. A QSO already in your log (same call, date and UTC) is skipped as a duplicate. Records that fail the same checks as a manual entry are skipped and listed. If a record has no FP number it is still imported and it counts &mdash; edit it afterwards to add the FP# so it also counts toward the Golden Pig. This import touches only your WAS log, never the DX log.</p>
+  <p>Log elsewhere? Upload an .adi file from your logger (up to 2 MB, 5000 QSOs per import). CALL, date, time, RSTs, band (or frequency), mode, name, state and comment are imported. The band is required &mdash; a record with a BAND field uses it, otherwise the band is worked out from FREQ, and a record with neither is skipped. The exact frequency is optional. A QSO already in your log (same call, date and UTC) is skipped as a duplicate. Records that fail the same checks as a manual entry are skipped and listed. If a record has no FP number it is still imported and it counts &mdash; edit it afterwards to add the FP# so it also counts toward the Golden Pig. If a record has no STATE, the state is looked up on QRZ when QRZ is set up (the lookup checks an internal cache first, and a state the file gives is never looked up). This import touches only your WAS log, never the DX log.</p>
   <form method="post" action="index.php" enctype="multipart/form-data" class="import-form">
     <input type="hidden" name="action" value="import_adif">
     <label>ADIF file (.adi) <input name="adif" type="file" accept=".adi" required></label>
@@ -1271,7 +1301,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
         <td><input name="khz" value="<?php echo fpwas_esc($dxEditRow['khz']); ?>" size="7" placeholder="optional"></td>
         <td><select name="mode"><?php foreach ($modes as $m): ?><option<?php echo $dxEditRow['mode'] === $m ? ' selected' : ''; ?>><?php echo $m; ?></option><?php endforeach; ?></select></td>
         <td><input name="name" value="<?php echo fpwas_esc($dxEditRow['name']); ?>" size="8"></td>
-        <td><input name="country" value="<?php echo fpwas_esc($dxEditRow['country']); ?>" size="12" required></td>
+        <td><input name="country" value="<?php echo fpwas_esc($dxEditRow['country']); ?>" size="12"></td>
         <td><input name="fp" value="<?php echo fpwas_esc(fpwas_fmt_fp($dxEditRow['fp'])); ?>" size="5"></td>
         <td><input name="comment" value="<?php echo fpwas_esc($dxEditRow['comment']); ?>" size="14"></td>
         <td><input type="checkbox" name="confirmed" value="1"<?php echo (int)$dxEditRow['confirmed'] ? ' checked' : ''; ?>></td>
@@ -1279,6 +1309,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
       </tr>
     </table>
   </form>
+  <?php if (fpwas_qrz_enabled()): ?><p class="fine">Leave Country blank to look it up on QRZ. A country you type in is never looked up; QRZ is only used when the country is missing.</p><?php endif; ?>
   <?php endif; ?>
 
   <h3>DX logbook</h3>
@@ -1296,7 +1327,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
         <td><input name="khz" size="7" placeholder="14074 (optional)"></td>
         <td><select name="mode"><?php foreach ($modes as $m): ?><option><?php echo $m; ?></option><?php endforeach; ?></select></td>
         <td><input name="name" size="8" placeholder="Name"></td>
-        <td><input name="country" size="12" placeholder="England" required></td>
+        <td><input name="country" size="12" placeholder="England"></td>
         <td><input name="fp" size="5" placeholder="FP#"></td>
         <td><input name="comment" size="14" placeholder="Comment"></td>
         <td><input type="checkbox" name="confirmed" value="1"></td>
@@ -1304,6 +1335,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
       </tr>
     </table>
   </form>
+  <?php if (fpwas_qrz_enabled()): ?><p class="fine">Leave Country blank to look it up on QRZ. A country you type in is never looked up; QRZ is only used when the country is missing.</p><?php endif; ?>
   <table class="log">
     <tr><th>Call</th><th>Date</th><th>UTC</th><th>Sent RST</th><th>Rcvd RST</th><th>Band</th><th>KHz</th><th>Mode</th><th>Name</th><th>Country</th><th>FP#</th><th>Comment</th><th>Conf</th><th>Edit / Delete</th></tr>
       <?php foreach ($dxQsos as $q): ?>
@@ -1455,6 +1487,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
       <?php echo (int)count($dxImportResult['duplicates']); ?> duplicates skipped,
       <?php echo (int)count($dxImportResult['invalid']); ?> invalid skipped,
       <?php echo (int)count($dxImportResult['missing_fp']); ?> imported without an FP number (logged and counts, but not toward Sky Dancers).
+      <?php if (!empty($dxImportResult['qrz_filled'])): ?> <?php echo (int)$dxImportResult['qrz_filled']; ?> countries filled in from QRZ.<?php endif; ?>
       <?php if ($dxImportResult['error'] !== ''): ?> <?php echo fpwas_esc($dxImportResult['error']); ?><?php endif; ?>
       </p>
       <?php if (!empty($dxImportResult['duplicates'])): ?>
@@ -1480,7 +1513,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
   <?php endif; ?>
 
   <h3>Import DX ADIF</h3>
-  <p>Log DX elsewhere? Upload an .adi file from your logger (up to 2 MB, 5000 QSOs per import). CALL, date, time, RSTs, band (or frequency), mode, name, COUNTRY (or DXCC) and comment are imported. The band is required &mdash; a record with a BAND field uses it, otherwise the band is worked out from FREQ, and a record with neither is skipped. The exact frequency is optional. A QSO already in your DX log (same call, date and UTC) is skipped as a duplicate. Records that fail the same checks as a manual entry are skipped and listed. If a record has no FP number it is still imported and it counts &mdash; edit it afterwards to add the FP# so it also counts toward Sky Dancers. This import touches only your DX log, never the WAS log.</p>
+  <p>Log DX elsewhere? Upload an .adi file from your logger (up to 2 MB, 5000 QSOs per import). CALL, date, time, RSTs, band (or frequency), mode, name, COUNTRY (or DXCC) and comment are imported. The band is required &mdash; a record with a BAND field uses it, otherwise the band is worked out from FREQ, and a record with neither is skipped. The exact frequency is optional. A QSO already in your DX log (same call, date and UTC) is skipped as a duplicate. Records that fail the same checks as a manual entry are skipped and listed. If a record has no FP number it is still imported and it counts &mdash; edit it afterwards to add the FP# so it also counts toward Sky Dancers. If a record has no COUNTRY, the country is looked up on QRZ when QRZ is set up (the lookup checks an internal cache first, and a country the file gives is never looked up). This import touches only your DX log, never the WAS log.</p>
   <form method="post" action="index.php" enctype="multipart/form-data" class="import-form">
     <input type="hidden" name="action" value="dx_import_adif">
     <label>ADIF file (.adi) <input name="adif" type="file" accept=".adi" required></label>
