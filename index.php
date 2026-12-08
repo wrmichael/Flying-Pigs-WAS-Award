@@ -340,6 +340,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         'qso_id' => (int)$q['id'], 'call' => $q['callsign'],
                         'date' => $q['qso_date'], 'utc' => $q['utc'],
                         'mode' => $q['mode'], 'conf' => (int)$q['confirmed'],
+                        'fp' => $q['fp'],
                     );
                 }
                 $stmt = $pdo->prepare(
@@ -513,6 +514,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             'qso_id' => (int)$q['id'], 'call' => $q['callsign'],
                             'date' => $q['qso_date'], 'utc' => $q['utc'],
                             'mode' => $q['mode'], 'conf' => (int)$q['confirmed'],
+                            'fp' => $q['fp'],
                         );
                     }
                     $stmt = $pdo->prepare(
@@ -697,6 +699,8 @@ $dxSummary = array();
 $myDxApp = null;
 $dxEditRow = null;
 $dxNextLevel = null;
+$myGpAwards = array();
+$mySdAwards = array();
 if ($me) {
     $stmt = $pdo->prepare("SELECT * FROM qsos WHERE owner_call = :c AND owner_fpn = :f ORDER BY qso_date DESC, utc DESC, id DESC");
     $stmt->execute(array(':c' => $me['call'], ':f' => $me['fpn']));
@@ -721,6 +725,8 @@ if ($me) {
     $stmt = $pdo->prepare("SELECT * FROM dx_applications WHERE applicant_call = :c AND applicant_fpn = :f ORDER BY id DESC LIMIT 1");
     $stmt->execute(array(':c' => $me['call'], ':f' => $me['fpn']));
     $myDxApp = $stmt->fetch();
+    $myGpAwards = fpwas_my_special_awards($pdo, $me['call'], $me['fpn'], 'golden_pig');
+    $mySdAwards = fpwas_my_special_awards($pdo, $me['call'], $me['fpn'], 'sky_dancers');
     if (!empty($_GET['dx_edit'])) {
         $id = (int)$_GET['dx_edit'];
         foreach ($dxQsos as $q) {
@@ -736,6 +742,8 @@ $dxHolders = $pdo->query(
     "SELECT applicant_call, applicant_name, cert_number, level, level_name, approved_at FROM dx_applications
      WHERE status = 'approved' ORDER BY cert_number ASC"
 )->fetchAll();
+$gpHolders = fpwas_special_awards($pdo, 'golden_pig');
+$sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -750,14 +758,15 @@ $dxHolders = $pdo->query(
   <img class="banner-logo" src="assets/flying-pig-farm.svg" alt="Winged flying pig at a radio, CQ OINK mug and logbook" width="200" height="120">
   <div>
     <h1>Flying Pigs International QRP Club</h1>
-    <p class="tagline">Club station W8PIG &mdash; Worked All States Award &mdash; QRP only, members only</p>
+    <p class="tagline">Club station W8PIG &mdash; Worked All States Award &mdash; QRP only, FP# optional</p>
     <p class="credit">Graphics: Tess &mdash; K3TEA, FP-5173</p>
   </div>
 </div>
 
 <div class="account-bar">
   <?php if ($me): ?>
-  <span><?php echo fpwas_esc($me['name']); ?> &mdash; FP# <?php echo fpwas_esc(fpwas_fmt_fp($me['fpn'])); ?> &nbsp;|&nbsp; <a href="admin.php">Admin page</a> &nbsp;|&nbsp;
+  <?php $whoName = $me['name'] !== '' ? $me['name'] : $me['call']; ?>
+  <span><?php echo fpwas_esc($whoName); ?> &mdash; <?php echo (int)$me['fpn'] !== 0 ? 'FP# ' . fpwas_esc(fpwas_fmt_fp($me['fpn'])) : '<span class="jav">Javelina</span>'; ?> &nbsp;|&nbsp; <a href="admin.php">Admin page</a> &nbsp;|&nbsp;
   <form method="post" action="index.php" class="inline-form"><input type="hidden" name="action" value="logout"><button type="submit" class="btn btn-small">Log out</button></form></span>
   <?php endif; ?>
   <span class="theme-picker"><label>Theme
@@ -793,31 +802,32 @@ $dxHolders = $pdo->query(
   </form>
   <h3>Need a password?</h3>
   <p>First time here? Enter your callsign, FP number and email address. The system checks the pair against the club roster and emails you a random password. The password is never shown on screen. Your FP number may be entered with its minus sign, e.g. -4286, or without it &mdash; the club writes FP numbers with a minus (FP#-4286).</p>
+  <p><strong>No FP number?</strong> Leave the FP# field blank. You will get a <strong>Javelina</strong> account (the club's word for a station that is not a Flying Pig) and can still log QSOs and earn the standard Worked All States and DX awards. A callsign that is on the club roster cannot register as a Javelina &mdash; enter your FP number instead.</p>
   <form method="post" action="index.php" class="login-form">
     <input type="hidden" name="action" value="request_password">
     <label>Callsign <input name="callsign" type="text" autocomplete="off" autocapitalize="characters" required></label>
-    <label>FP# <input name="fp" type="text" inputmode="numeric" autocomplete="off" required></label>
+    <label>FP# (optional) <input name="fp" type="text" inputmode="numeric" autocomplete="off" placeholder="Leave blank if you have none"></label>
     <label>Email <input name="email" type="email" autocomplete="email" required></label>
     <button type="submit" class="btn">Email me a password</button>
   </form>
   <h3>Forgot your password?</h3>
-  <p>Enter the same callsign, FP number and email your account was created with, and a new password will be emailed to that address. Your old password stops working.</p>
+  <p>Enter the same callsign, FP number and email your account was created with, and a new password will be emailed to that address. Your old password stops working. Javelina accounts: leave the FP# field blank.</p>
   <form method="post" action="index.php" class="login-form">
     <input type="hidden" name="action" value="forgot">
     <label>Callsign <input name="callsign" type="text" autocomplete="off" autocapitalize="characters" required></label>
-    <label>FP# <input name="fp" type="text" inputmode="numeric" autocomplete="off" required></label>
+    <label>FP# (optional) <input name="fp" type="text" inputmode="numeric" autocomplete="off" placeholder="Leave blank for a Javelina account"></label>
     <label>Email <input name="email" type="email" autocomplete="email" required></label>
     <button type="submit" class="btn">Send me a new password</button>
   </form>
   <h3>How it works</h3>
   <ul>
-    <li>Log your QSOs in the WAS Award tab, one row per contact: call, date, UTC, RSTs, frequency, mode, name, SPC (state), FP# and a comment. Or import an ADIF file from your own logger, in the ADIF Import / Export sub-tab of the award it belongs to (WAS or DX). FP numbers are shown with the club's minus sign, e.g. FP# -4286.</li>
-    <li>Modes: CW, SSB, AM, Digital. Both sides must be QRP and have an FP number for the QSO to count.</li>
-    <li>A state counts when you have a logged QSO with that SPC and an FP number. The District of Columbia counts as Maryland.</li>
-    <li>A station with no FP number is a <strong>Javelina</strong> (the club's word for a station that is not a Flying Pig). A Javelina QSO is logged, but it does not count toward the award &mdash; so a state with only a Javelina QSO still shows as missing.</li>
+    <li>Log your QSOs in the WAS Award tab, one row per contact: call, date, UTC, RSTs, frequency, mode, name, SPC (state), FP# and a comment. Or import an ADIF file from your own logger, in the ADIF Import / Export sub-tab of the award it belongs to (WAS or DX). FP numbers are shown with the club's minus sign, e.g. FP# -4286. <strong>The FP# is optional</strong> &mdash; a QSO counts with or without one.</li>
+    <li>Modes: CW, SSB, AM, Digital. Both sides must be QRP for the QSO to count.</li>
+    <li>A state counts when you have a logged QSO with that SPC, whether or not it has an FP number. The District of Columbia counts as Maryland.</li>
+    <li>A station with no FP number is a <strong>Javelina</strong> (the club's word for a station that is not a Flying Pig). A Javelina QSO is logged and it counts toward the award &mdash; but it does not count toward the <strong>Golden Pig</strong>, the special award for working all 50 states with Flying Pig members only. Work an FP member in a state and that state upgrades toward the Golden Pig.</li>
     <li>Tick the Conf box on a QSO once you have confirmed it. Conf does not change the count &mdash; the admin is the final check.</li>
-    <li>When all 50 states are worked, apply for the award. An admin reviews your log and, once approved, you collect a printable certificate here.</li>
-    <li>The <strong>DX Award</strong> (DX Award tab, once you are logged in) works the same way for stations outside the US and Canada: log DX QSOs with a Country, work distinct countries, and apply for the Piglet (10), Hog (25), Boar (50) and Flying Pig (100) levels in turn.</li>
+    <li>When all 50 states are worked, apply for the award. An admin reviews your log and, once approved, you collect a printable certificate here. If every one of your 50 counting QSOs was with an FP member, the <strong>Golden Pig</strong> certificate (WAS-GP-001, WAS-GP-002, &hellip;) is issued with it.</li>
+    <li>The <strong>DX Award</strong> (DX Award tab, once you are logged in) works the same way for stations outside the US and Canada: log DX QSOs with a Country, work distinct countries, and apply for the Piglet (10), Hog (25), Boar (50) and Flying Pig (100) levels in turn. A DX level reached with FP members also earns the <strong>Sky Dancers</strong> certificate (DX-SD-001, DX-SD-002, &hellip;).</li>
   </ul>
 </section>
 <section class="panel">
@@ -838,14 +848,38 @@ $dxHolders = $pdo->query(
     </table>
   <?php endif; ?>
 </section>
+<section class="panel">
+  <h2>Golden Pig holders</h2>
+  <p class="fine">The Golden Pig goes to a member who works all 50 states with Flying Pig members only &mdash; every counting QSO with an FP number. It is issued with the Worked All States certificate.</p>
+  <?php if (empty($gpHolders)): ?>
+    <p>No Golden Pig certificates issued yet.</p>
+  <?php else: ?>
+    <table class="holders">
+      <tr><th>Certificate</th><th>Callsign</th><th>Name</th><th>Date issued</th></tr>
+      <?php foreach ($gpHolders as $h): ?>
+      <tr>
+        <td><?php echo fpwas_esc($h['cert_number']); ?></td>
+        <td><?php echo fpwas_esc($h['applicant_call']); ?></td>
+        <td><?php echo fpwas_esc($h['applicant_name']); ?></td>
+        <td><?php echo $h['approved_at'] ? date('Y-m-d', (int)$h['approved_at']) : ''; ?></td>
+      </tr>
+      <?php endforeach; ?>
+    </table>
+  <?php endif; ?>
+</section>
 <?php else: ?>
 <?php
   $workedCount = 0; $confirmedCount = 0; $needed = array(); $javelinaOnly = array();
   foreach ($summary as $code => $s) {
-      if ($s['status'] === 'missing' || $s['status'] === 'javelina') { $needed[] = $code; }
+      if ($s['status'] === 'missing') { $needed[] = $code; }
       else { $workedCount++; if ($s['status'] === 'confirmed') { $confirmedCount++; } }
       if ($s['status'] === 'javelina') { $javelinaOnly[] = $code; }
   }
+  // FP progress: states whose counting QSO has an FP number.
+  // The Golden Pig needs all 50 states with FP members.
+  $fpWorkedCount = fpwas_count_with_fp($worked);
+  $allFp = fpwas_all_have_fp($worked);
+  $goldenPigReady = (count($worked) >= 50 && $allFp);
 ?>
 <div class="tabs" role="tablist">
   <button type="button" class="tab-btn<?php echo $activeTab === 'was' ? ' active' : ''; ?>" data-tab="tab-was" role="tab" aria-selected="<?php echo $activeTab === 'was' ? 'true' : 'false'; ?>">WAS Award</button>
@@ -858,7 +892,13 @@ $dxHolders = $pdo->query(
       <div class="notice box"><p><strong>Application pending.</strong> You applied on <?php echo date('Y-m-d', (int)$myApp['applied_at']); ?>. An admin is reviewing your 50-state log.</p></div>
     <?php elseif ($myApp['status'] === 'approved'): ?>
       <div class="notice box"><p><strong>Award approved!</strong> Certificate <?php echo fpwas_esc($myApp['cert_number']); ?>, approved by <?php echo fpwas_esc($myApp['approved_by']); ?> on <?php echo date('Y-m-d', (int)$myApp['approved_at']); ?>.
-      <a class="btn" href="certificate.php?id=<?php echo (int)$myApp['id']; ?>">Collect your certificate</a></p></div>
+      <a class="btn" href="certificate.php?id=<?php echo (int)$myApp['id']; ?>">Collect your certificate</a>
+      <?php if (!empty($myGpAwards)): ?>
+        <?php foreach ($myGpAwards as $gp): ?>
+        <br><strong>Golden Pig earned too!</strong> Certificate <?php echo fpwas_esc($gp['cert_number']); ?> &mdash; all 50 states worked with Flying Pig members.
+        <a class="btn" href="certificate.php?type=special&amp;id=<?php echo (int)$gp['id']; ?>">Collect your Golden Pig certificate</a>
+        <?php endforeach; ?>
+      <?php endif; ?></p></div>
     <?php elseif ($myApp['status'] === 'rejected'): ?>
       <div class="error box"><p><strong>Application not approved.</strong> <?php echo fpwas_esc($myApp['reject_reason']); ?> Fix your log and apply again once all 50 states are worked.</p></div>
     <?php endif; ?>
@@ -922,7 +962,7 @@ $dxHolders = $pdo->query(
   <table class="log">
     <tr><th>Call</th><th>Date</th><th>UTC</th><th>Sent RST</th><th>Rcvd RST</th><th>KHz</th><th>Mode</th><th>Name</th><th>SPC</th><th>FP#</th><th>Comment</th><th>Conf</th><th>Edit / Delete</th></tr>
       <?php foreach ($qsos as $q): ?>
-      <?php $counts = trim((string)$q['fp']) !== '' && fpwas_countable_spc($q['spc']); ?>
+      <?php $counts = fpwas_countable_spc($q['spc']); ?>
       <?php $isJav = trim((string)$q['fp']) === ''; ?>
       <tr class="<?php echo $counts ? 'counts' : 'nocount'; ?>">
         <td><?php echo fpwas_esc($q['callsign']); ?></td>
@@ -935,7 +975,7 @@ $dxHolders = $pdo->query(
         <td><?php echo fpwas_esc($q['name']); ?></td>
         <td><?php echo fpwas_esc($q['spc']); ?></td>
         <td><?php echo $isJav ? '<span class="jav" title="Javelina - no FP number">Javelina</span>' : fpwas_esc(fpwas_fmt_fp($q['fp'])); ?></td>
-        <td><?php echo fpwas_esc($q['comment']); ?><?php echo $isJav ? ' <span class="fine">(Javelina &mdash; logged, does not count)</span>' : ($counts ? '' : ' <span class="fine">(does not count: not a US state)</span>'); ?></td>
+        <td><?php echo fpwas_esc($q['comment']); ?><?php echo !$counts ? ' <span class="fine">(does not count: not a US state)</span>' : ($isJav ? ' <span class="fine">(no FP# &mdash; counts, but not toward the Golden Pig)</span>' : ''); ?></td>
         <td>
           <form method="post" action="index.php" class="conf-form">
             <input type="hidden" name="action" value="conf">
@@ -972,6 +1012,7 @@ $dxHolders = $pdo->query(
   <h3>Your progress</h3>
   <p class="summary-line">
     <strong><?php echo $workedCount; ?></strong> states worked &nbsp;&middot;&nbsp;
+    <strong><?php echo $fpWorkedCount; ?></strong> of those with an FP# &nbsp;&middot;&nbsp;
     <strong><?php echo $confirmedCount; ?></strong> of those confirmed &nbsp;&middot;&nbsp;
     <strong><?php echo count($needed); ?></strong> still needed.
   </p>
@@ -980,15 +1021,22 @@ $dxHolders = $pdo->query(
   <?php else: ?>
     <p><strong>All 50 states worked!</strong> Apply for the award below.</p>
   <?php endif; ?>
+  <?php if ($goldenPigReady): ?>
+    <div class="notice box"><p><strong>&#9733; You qualify for the Golden Pig!</strong> All 50 states were worked with Flying Pig members. When an admin approves your application, the Golden Pig certificate is issued with your Worked All States certificate.</p></div>
+  <?php elseif (count($worked) >= 50): ?>
+    <p><strong>You qualify for the standard award.</strong> Work an FP member in these states to also earn the Golden Pig: <strong><?php echo fpwas_esc(implode(', ', $javelinaOnly)); ?></strong></p>
+  <?php elseif (!empty($javelinaOnly)): ?>
+    <p class="fine">Work an FP member in these states to count them toward the Golden Pig too: <strong><?php echo fpwas_esc(implode(', ', $javelinaOnly)); ?></strong></p>
+  <?php endif; ?>
   <?php if (!empty($javelinaOnly)): ?>
-    <p class="fine">Javelina only: <strong><?php echo fpwas_esc(implode(', ', $javelinaOnly)); ?></strong> &mdash; the only QSO logged there is a Javelina (no FP number), and a Javelina does not count, so those states are still needed.</p>
+    <p class="fine">Worked without an FP# yet: <strong><?php echo fpwas_esc(implode(', ', $javelinaOnly)); ?></strong> &mdash; those states count toward the award, but only a QSO with an FP member counts toward the Golden Pig. Work an FP member there and the state upgrades.</p>
   <?php endif; ?>
   <div class="map-wrap">
     <?php echo fpwas_us_map_svg($summary); ?>
     <div class="map-legend">
       <span class="legend-swatch st-confirmed"></span> Worked + confirmed
       <span class="legend-swatch st-worked"></span> Worked, not confirmed
-      <span class="legend-swatch st-javelina"></span> Javelina only &mdash; logged, does not count
+      <span class="legend-swatch st-javelina"></span> Worked, no FP# yet &mdash; counts, not toward the Golden Pig
       <span class="legend-swatch st-missing"></span> Not worked yet
       <span class="fine">DC counts as Maryland.</span>
     </div>
@@ -998,20 +1046,26 @@ $dxHolders = $pdo->query(
   <div class="state-grid">
     <?php foreach ($states as $code => $name): ?>
       <?php $w = isset($worked[$code]) ? $worked[$code] : null; ?>
-      <?php $jq = isset($summary[$code]['javelina_qso']) ? $summary[$code]['javelina_qso'] : null; ?>
-      <div class="state <?php echo $w ? 'worked' : ($jq ? 'javelina' : 'missing'); ?>" title="<?php echo fpwas_esc($name); ?><?php echo $w ? ' - ' . fpwas_esc($w['callsign']) . ' ' . fpwas_esc($w['qso_date']) . ' ' . fpwas_esc($w['mode']) . ((int)$w['confirmed'] ? ' (confirmed)' : ' (not confirmed)') : ($jq ? ' - Javelina only: ' . fpwas_esc($jq['callsign']) . ' ' . fpwas_esc($jq['qso_date']) . ' ' . fpwas_esc($jq['mode']) . ' - logged, does not count' : ' - not worked yet'); ?>">
+      <?php $stClass = $summary[$code]['status']; if ($stClass === 'confirmed') { $stClass = 'worked'; } ?>
+      <?php $isJavState = ($summary[$code]['status'] === 'javelina'); ?>
+      <div class="state <?php echo $stClass; ?>" title="<?php echo fpwas_esc($name); ?><?php echo $w ? ' - ' . fpwas_esc($w['callsign']) . ' ' . fpwas_esc($w['qso_date']) . ' ' . fpwas_esc($w['mode']) . ((int)$w['confirmed'] ? ' (confirmed)' : ' (not confirmed)') . ($isJavState ? ' - worked, no FP# yet' : '') : ' - not worked yet'; ?>">
         <span class="code"><?php echo $code; ?></span>
-        <?php if ($w): ?><span class="who"><?php echo fpwas_esc($w['callsign']); ?><br><?php echo fpwas_esc($w['qso_date']); ?> <?php echo fpwas_esc($w['mode']); ?><?php echo (int)$w['confirmed'] ? ' &#10003;' : ''; ?></span><?php elseif ($jq): ?><span class="who"><?php echo fpwas_esc($jq['callsign']); ?><br><?php echo fpwas_esc($jq['qso_date']); ?> <?php echo fpwas_esc($jq['mode']); ?></span><span class="jav-note">Javelina &mdash; logged, does not count</span><?php endif; ?>
+        <?php if ($w): ?><span class="who"><?php echo fpwas_esc($w['callsign']); ?><br><?php echo fpwas_esc($w['qso_date']); ?> <?php echo fpwas_esc($w['mode']); ?><?php echo (int)$w['confirmed'] ? ' &#10003;' : ''; ?></span><?php if ($isJavState): ?><span class="jav-note">Worked, no FP# yet</span><?php endif; ?><?php endif; ?>
       </div>
     <?php endforeach; ?>
   </div>
-  <p class="fine">A state counts when a logged QSO has that SPC and an FP number. DC counts as Maryland. A QSO with no FP number is a Javelina &mdash; logged, but it does not count toward the award, so a state with only a Javelina QSO still shows as missing. Conf (&#10003;) is shown for your records and the admin &mdash; it does not change the count.</p>
+  <p class="fine">A state counts when a logged QSO has that SPC &mdash; an FP number is optional. DC counts as Maryland. A QSO with no FP number is a Javelina &mdash; it counts toward the award, but not toward the Golden Pig: the Golden Pig needs all 50 states worked with Flying Pig members. Conf (&#10003;) is shown for your records and the admin &mdash; it does not change the count.</p>
 
   <?php if (count($worked) >= 50 && (!$myApp || $myApp['status'] === 'rejected')): ?>
     <form method="post" action="index.php" onsubmit="return confirm('Apply for the Worked All States Award with your current 50-state log?');">
       <input type="hidden" name="action" value="apply">
       <button type="submit" class="btn btn-big">Apply for the Worked All States Award</button>
     </form>
+    <?php if ($goldenPigReady): ?>
+      <p class="fine">All 50 states were worked with FP members, so the Golden Pig certificate is issued with your award when it is approved.</p>
+    <?php else: ?>
+      <p class="fine">Work an FP member in the <?php echo count($javelinaOnly); ?> state<?php echo count($javelinaOnly) === 1 ? '' : 's'; ?> listed above to also earn the Golden Pig when your award is approved.</p>
+    <?php endif; ?>
   <?php elseif (count($worked) >= 50 && $myApp && $myApp['status'] === 'pending'): ?>
     <p>All 50 states worked &mdash; application pending.</p>
   <?php endif; ?>
@@ -1032,6 +1086,23 @@ $dxHolders = $pdo->query(
       <?php endforeach; ?>
     </table>
   <?php endif; ?>
+  <h3>Golden Pig holders</h3>
+  <p class="fine">The Golden Pig goes to a member who works all 50 states with Flying Pig members only &mdash; every counting QSO with an FP number. It is issued with the Worked All States certificate.</p>
+  <?php if (empty($gpHolders)): ?>
+    <p>No Golden Pig certificates issued yet.</p>
+  <?php else: ?>
+    <table class="holders">
+      <tr><th>Certificate</th><th>Callsign</th><th>Name</th><th>Date issued</th></tr>
+      <?php foreach ($gpHolders as $h): ?>
+      <tr>
+        <td><?php echo fpwas_esc($h['cert_number']); ?></td>
+        <td><?php echo fpwas_esc($h['applicant_call']); ?></td>
+        <td><?php echo fpwas_esc($h['applicant_name']); ?></td>
+        <td><?php echo $h['approved_at'] ? date('Y-m-d', (int)$h['approved_at']) : ''; ?></td>
+      </tr>
+      <?php endforeach; ?>
+    </table>
+  <?php endif; ?>
   </div>
   <div class="subtab-panel" id="subtab-was-adif" data-subtab="adif" role="tabpanel"<?php echo $activeSubtab === 'adif' ? '' : ' hidden'; ?>>
 
@@ -1041,7 +1112,7 @@ $dxHolders = $pdo->query(
       <?php echo (int)count($importResult['imported']); ?> imported,
       <?php echo (int)count($importResult['duplicates']); ?> duplicates skipped,
       <?php echo (int)count($importResult['invalid']); ?> invalid skipped,
-      <?php echo (int)count($importResult['missing_fp']); ?> imported as Javelina (no FP number &mdash; logged, does not count).
+      <?php echo (int)count($importResult['missing_fp']); ?> imported without an FP number (logged and counts, but not toward the Golden Pig).
       <?php if ($importResult['error'] !== ''): ?> <?php echo fpwas_esc($importResult['error']); ?><?php endif; ?>
       </p>
       <?php if (!empty($importResult['duplicates'])): ?>
@@ -1056,7 +1127,7 @@ $dxHolders = $pdo->query(
         </ul>
       <?php endif; ?>
       <?php if (!empty($importResult['missing_fp'])): ?>
-        <p><strong>Imported as Javelina</strong> (no FP number &mdash; logged, but they do not count toward the award yet) &mdash; click Edit to add the FP#:</p>
+        <p><strong>Imported without an FP number</strong> (they count toward the award, but not toward the Golden Pig) &mdash; click Edit to add the FP#:</p>
         <ul>
           <?php foreach ($importResult['missing_fp'] as $mf): ?>
           <li><?php echo fpwas_esc($mf['call']); ?>, <?php echo fpwas_esc($mf['date']); ?>, <?php echo fpwas_esc($mf['spc']); ?> &mdash; <a href="index.php?edit=<?php echo (int)$mf['id']; ?>">Edit</a></li>
@@ -1067,7 +1138,7 @@ $dxHolders = $pdo->query(
   <?php endif; ?>
 
   <h3>Import ADIF</h3>
-  <p>Log elsewhere? Upload an .adi file from your logger (up to 2 MB, 5000 QSOs per import). CALL, date, time, RSTs, frequency, mode, name, state and comment are imported. A QSO already in your log (same call, date and UTC) is skipped as a duplicate. Records that fail the same checks as a manual entry are skipped and listed. If a record has no FP number it is still imported as a Javelina (logged, does not count) &mdash; edit it afterwards to add the FP# so it counts. This import touches only your WAS log, never the DX log.</p>
+  <p>Log elsewhere? Upload an .adi file from your logger (up to 2 MB, 5000 QSOs per import). CALL, date, time, RSTs, frequency, mode, name, state and comment are imported. A QSO already in your log (same call, date and UTC) is skipped as a duplicate. Records that fail the same checks as a manual entry are skipped and listed. If a record has no FP number it is still imported and it counts &mdash; edit it afterwards to add the FP# so it also counts toward the Golden Pig. This import touches only your WAS log, never the DX log.</p>
   <form method="post" action="index.php" enctype="multipart/form-data" class="import-form">
     <input type="hidden" name="action" value="import_adif">
     <label>ADIF file (.adi) <input name="adif" type="file" accept=".adi" required></label>
@@ -1087,6 +1158,9 @@ $dxHolders = $pdo->query(
       if ($s['status'] === 'confirmed') { $dxConfirmed++; }
       if ($s['status'] === 'javelina') { $dxJavOnly[] = $s['country']; }
   }
+  // FP progress: countries whose counting QSO has an FP
+  // number. Sky Dancers needs at least the level's worth.
+  $dxFpCount = fpwas_count_with_fp($dxWorked);
   $dxLevels = fpwas_dx_levels();
   $dxGoal = null; // smallest level not yet reached
   foreach ($dxLevels as $lv) {
@@ -1094,7 +1168,7 @@ $dxHolders = $pdo->query(
   }
 ?>
   <h3>DX Award</h3>
-  <p>Work stations <strong>outside the United States and Canada</strong> (the club's PigWalk rule: "Canada:US Contacts not considered DX"). A country counts when you have a logged DX QSO there with an FP number &mdash; both sides QRP and FP member to count, same as WAS. A Javelina (no FP number) is logged but does not count. Countries are counted distinct, case-insensitively. Levels are applied for in turn, and each earns its own certificate.</p>
+  <p>Work stations <strong>outside the United States and Canada</strong> (the club's PigWalk rule: "Canada:US Contacts not considered DX"). A country counts when you have a logged DX QSO there &mdash; an FP number is optional, both sides QRP. A Javelina (no FP number) is logged and counts, but does not count toward <strong>Sky Dancers</strong>, the special award for reaching a DX level with FP members only. Countries are counted distinct, case-insensitively. Levels are applied for in turn, and each earns its own certificate.</p>
   <p class="fine">Levels (approved by the club leaders on 2026-12-04; the numbers and names are config constants in config.php): <?php echo fpwas_esc(implode(', ', array_map(function ($lv) { return $lv[1] . ' (' . (int)$lv[0] . ')'; }, $dxLevels))); ?>.</p>
 
   <?php if ($myDxApp): ?>
@@ -1102,7 +1176,13 @@ $dxHolders = $pdo->query(
       <div class="notice box"><p><strong>DX application pending.</strong> You applied for the <?php echo fpwas_esc($myDxApp['level_name']); ?> level (<?php echo (int)$myDxApp['level']; ?> countries) on <?php echo date('Y-m-d', (int)$myDxApp['applied_at']); ?>. An admin is reviewing your DX log.</p></div>
     <?php elseif ($myDxApp['status'] === 'approved'): ?>
       <div class="notice box"><p><strong>DX award approved!</strong> Certificate <?php echo fpwas_esc($myDxApp['cert_number']); ?> (<?php echo fpwas_esc($myDxApp['level_name']); ?>, <?php echo (int)$myDxApp['level']; ?> countries), approved by <?php echo fpwas_esc($myDxApp['approved_by']); ?> on <?php echo date('Y-m-d', (int)$myDxApp['approved_at']); ?>.
-      <a class="btn" href="certificate.php?id=<?php echo (int)$myDxApp['id']; ?>&amp;type=dx">Collect your DX certificate</a></p></div>
+      <a class="btn" href="certificate.php?id=<?php echo (int)$myDxApp['id']; ?>&amp;type=dx">Collect your DX certificate</a>
+      <?php if (!empty($mySdAwards)): ?>
+        <?php foreach ($mySdAwards as $sd): ?>
+        <br><strong>Sky Dancers earned too!</strong> Certificate <?php echo fpwas_esc($sd['cert_number']); ?> (<?php echo fpwas_esc($sd['level_name']); ?>, <?php echo (int)$sd['level']; ?> countries with FP members).
+        <a class="btn" href="certificate.php?type=special&amp;id=<?php echo (int)$sd['id']; ?>">Collect your Sky Dancers certificate</a>
+        <?php endforeach; ?>
+      <?php endif; ?></p></div>
     <?php elseif ($myDxApp['status'] === 'rejected'): ?>
       <div class="error box"><p><strong>DX application not approved.</strong> <?php echo fpwas_esc($myDxApp['reject_reason']); ?> Fix your DX log and apply again once the level is reached.</p></div>
     <?php endif; ?>
@@ -1166,7 +1246,7 @@ $dxHolders = $pdo->query(
   <table class="log">
     <tr><th>Call</th><th>Date</th><th>UTC</th><th>Sent RST</th><th>Rcvd RST</th><th>KHz</th><th>Mode</th><th>Name</th><th>Country</th><th>FP#</th><th>Comment</th><th>Conf</th><th>Edit / Delete</th></tr>
       <?php foreach ($dxQsos as $q): ?>
-      <?php $dxCounts = trim((string)$q['fp']) !== ''; ?>
+      <?php $dxCounts = true; // a DX QSO counts with or without an FP# (v4.4) ?>
       <?php $dxIsJav = trim((string)$q['fp']) === ''; ?>
       <tr class="<?php echo $dxCounts ? 'counts' : 'nocount'; ?>">
         <td><?php echo fpwas_esc($q['callsign']); ?></td>
@@ -1179,7 +1259,7 @@ $dxHolders = $pdo->query(
         <td><?php echo fpwas_esc($q['name']); ?></td>
         <td><?php echo fpwas_esc($q['country']); ?></td>
         <td><?php echo $dxIsJav ? '<span class="jav" title="Javelina - no FP number">Javelina</span>' : fpwas_esc(fpwas_fmt_fp($q['fp'])); ?></td>
-        <td><?php echo fpwas_esc($q['comment']); ?><?php echo $dxIsJav ? ' <span class="fine">(Javelina &mdash; logged, does not count)</span>' : ''; ?></td>
+        <td><?php echo fpwas_esc($q['comment']); ?><?php echo $dxIsJav ? ' <span class="fine">(no FP# &mdash; counts, but not toward Sky Dancers)</span>' : ''; ?></td>
         <td>
           <form method="post" action="index.php" class="conf-form">
             <input type="hidden" name="action" value="dx_conf">
@@ -1216,10 +1296,16 @@ $dxHolders = $pdo->query(
   <h3>Your DX progress</h3>
   <p class="summary-line">
     <strong><?php echo $dxCount; ?></strong> countries worked &nbsp;&middot;&nbsp;
+    <strong><?php echo $dxFpCount; ?></strong> of those with an FP# &nbsp;&middot;&nbsp;
     <strong><?php echo $dxConfirmed; ?></strong> of those confirmed.
   </p>
   <?php if ($dxNextLevel !== null && (!$myDxApp || $myDxApp['status'] !== 'pending')): ?>
     <p><strong>Next level: <?php echo fpwas_esc($dxNextLevel[1]); ?> &mdash; <?php echo (int)$dxNextLevel[0]; ?> countries.</strong> You have <?php echo $dxCount; ?>, so <?php echo max(0, (int)$dxNextLevel[0] - $dxCount); ?> more to go.</p>
+    <?php if ($dxFpCount >= (int)$dxNextLevel[0]): ?>
+      <div class="notice box"><p><strong>&#9733; You qualify for Sky Dancers too!</strong> You have worked <?php echo $dxFpCount; ?> countries with FP members &mdash; more than the <?php echo (int)$dxNextLevel[0]; ?> needed for <?php echo fpwas_esc($dxNextLevel[1]); ?>. When an admin approves your application, the Sky Dancers certificate is issued with it.</p></div>
+    <?php else: ?>
+      <p class="fine">You have worked <?php echo $dxFpCount; ?> countries with FP members. Work <?php echo (int)$dxNextLevel[0] - $dxFpCount; ?> more with FP members to also earn Sky Dancers for the <?php echo fpwas_esc($dxNextLevel[1]); ?> level.</p>
+    <?php endif; ?>
   <?php elseif ($myDxApp && $myDxApp['status'] === 'pending'): ?>
     <p>Your <?php echo fpwas_esc($myDxApp['level_name']); ?> application is pending &mdash; the next level opens once it is reviewed.</p>
   <?php elseif ($dxGoal !== null): ?>
@@ -1228,14 +1314,14 @@ $dxHolders = $pdo->query(
     <p><strong>All DX levels earned!</strong> You have worked <?php echo $dxCount; ?> countries.</p>
   <?php endif; ?>
   <?php if (!empty($dxJavOnly)): ?>
-    <p class="fine">Javelina only: <strong><?php echo fpwas_esc(implode(', ', $dxJavOnly)); ?></strong> &mdash; the only DX QSO logged there is a Javelina (no FP number), and a Javelina does not count, so those countries are still needed.</p>
+    <p class="fine">Worked without an FP# yet: <strong><?php echo fpwas_esc(implode(', ', $dxJavOnly)); ?></strong> &mdash; those countries count toward the award, but only a QSO with an FP member counts toward Sky Dancers. Work an FP member there and the country upgrades.</p>
   <?php endif; ?>
   <div class="map-wrap">
     <?php echo fpwas_world_map_svg($dxSummary); ?>
     <div class="map-legend">
       <span class="legend-swatch st-confirmed"></span> Worked + confirmed
       <span class="legend-swatch st-worked"></span> Worked, not confirmed
-      <span class="legend-swatch st-javelina"></span> Javelina only &mdash; logged, does not count
+      <span class="legend-swatch st-javelina"></span> Worked, no FP# yet &mdash; counts, not toward Sky Dancers
       <span class="legend-swatch st-missing"></span> Not worked yet
       <span class="fine">A few very small countries are too small to draw at this scale, so they are counted but not coloured on the map. Antarctica is not drawn.</span>
     </div>
@@ -1250,13 +1336,16 @@ $dxHolders = $pdo->query(
   <?php else: ?>
     <p>No DX countries worked yet. Log a DX QSO below to start.</p>
   <?php endif; ?>
-  <p class="fine">A country counts when a logged DX QSO has that Country and an FP number. Conf (&#10003;) is shown for your records and the admin &mdash; it does not change the count.</p>
+  <p class="fine">A country counts when a logged DX QSO has that Country &mdash; an FP number is optional. A QSO with no FP number is a Javelina &mdash; it counts toward the award, but not toward Sky Dancers: Sky Dancers needs the level's worth of countries worked with Flying Pig members. Conf (&#10003;) is shown for your records and the admin &mdash; it does not change the count.</p>
 
   <?php if ($dxNextLevel !== null && (!$myDxApp || $myDxApp['status'] !== 'pending')): ?>
     <form method="post" action="index.php" onsubmit="return confirm('Apply for the DX Award - <?php echo fpwas_esc($dxNextLevel[1]); ?> level (<?php echo (int)$dxNextLevel[0]; ?> countries) - with your current DX log?');">
       <input type="hidden" name="action" value="dx_apply">
       <button type="submit" class="btn btn-big">Apply for the DX Award &mdash; <?php echo fpwas_esc($dxNextLevel[1]); ?> (<?php echo (int)$dxNextLevel[0]; ?> countries)</button>
     </form>
+    <?php if ($dxFpCount >= (int)$dxNextLevel[0]): ?>
+      <p class="fine">You have worked <?php echo $dxFpCount; ?> countries with FP members, so the Sky Dancers certificate is issued with your <?php echo fpwas_esc($dxNextLevel[1]); ?> certificate when it is approved.</p>
+    <?php endif; ?>
   <?php endif; ?>
 
   <h3>DX Award holders</h3>
@@ -1276,6 +1365,24 @@ $dxHolders = $pdo->query(
       <?php endforeach; ?>
     </table>
   <?php endif; ?>
+  <h3>Sky Dancers holders</h3>
+  <p class="fine">Sky Dancers goes to a member who reaches a DX level with FP members only &mdash; the level's worth of countries worked with Flying Pig members. It is issued with the DX certificate for that level.</p>
+  <?php if (empty($sdHolders)): ?>
+    <p>No Sky Dancers certificates issued yet.</p>
+  <?php else: ?>
+    <table class="holders">
+      <tr><th>Certificate</th><th>Level</th><th>Callsign</th><th>Name</th><th>Date issued</th></tr>
+      <?php foreach ($sdHolders as $h): ?>
+      <tr>
+        <td><?php echo fpwas_esc($h['cert_number']); ?></td>
+        <td><?php echo fpwas_esc($h['level_name']); ?> (<?php echo (int)$h['level']; ?>)</td>
+        <td><?php echo fpwas_esc($h['applicant_call']); ?></td>
+        <td><?php echo fpwas_esc($h['applicant_name']); ?></td>
+        <td><?php echo $h['approved_at'] ? date('Y-m-d', (int)$h['approved_at']) : ''; ?></td>
+      </tr>
+      <?php endforeach; ?>
+    </table>
+  <?php endif; ?>
   </div>
   <div class="subtab-panel" id="subtab-dx-adif" data-subtab="adif" role="tabpanel"<?php echo $activeSubtab === 'adif' ? '' : ' hidden'; ?>>
 
@@ -1285,7 +1392,7 @@ $dxHolders = $pdo->query(
       <?php echo (int)count($dxImportResult['imported']); ?> imported,
       <?php echo (int)count($dxImportResult['duplicates']); ?> duplicates skipped,
       <?php echo (int)count($dxImportResult['invalid']); ?> invalid skipped,
-      <?php echo (int)count($dxImportResult['missing_fp']); ?> imported as Javelina (no FP number &mdash; logged, does not count).
+      <?php echo (int)count($dxImportResult['missing_fp']); ?> imported without an FP number (logged and counts, but not toward Sky Dancers).
       <?php if ($dxImportResult['error'] !== ''): ?> <?php echo fpwas_esc($dxImportResult['error']); ?><?php endif; ?>
       </p>
       <?php if (!empty($dxImportResult['duplicates'])): ?>
@@ -1300,7 +1407,7 @@ $dxHolders = $pdo->query(
         </ul>
       <?php endif; ?>
       <?php if (!empty($dxImportResult['missing_fp'])): ?>
-        <p><strong>Imported as Javelina</strong> (no FP number &mdash; logged, but they do not count toward the award yet) &mdash; click Edit to add the FP#:</p>
+        <p><strong>Imported without an FP number</strong> (they count toward the award, but not toward Sky Dancers) &mdash; click Edit to add the FP#:</p>
         <ul>
           <?php foreach ($dxImportResult['missing_fp'] as $mf): ?>
           <li><?php echo fpwas_esc($mf['call']); ?>, <?php echo fpwas_esc($mf['date']); ?>, <?php echo fpwas_esc($mf['country']); ?> &mdash; <a href="index.php?tab=dx&amp;dx_edit=<?php echo (int)$mf['id']; ?>">Edit</a></li>
@@ -1311,7 +1418,7 @@ $dxHolders = $pdo->query(
   <?php endif; ?>
 
   <h3>Import DX ADIF</h3>
-  <p>Log DX elsewhere? Upload an .adi file from your logger (up to 2 MB, 5000 QSOs per import). CALL, date, time, RSTs, frequency, mode, name, COUNTRY (or DXCC) and comment are imported. A QSO already in your DX log (same call, date and UTC) is skipped as a duplicate. Records that fail the same checks as a manual entry are skipped and listed. If a record has no FP number it is still imported as a Javelina (logged, does not count) &mdash; edit it afterwards to add the FP# so it counts. This import touches only your DX log, never the WAS log.</p>
+  <p>Log DX elsewhere? Upload an .adi file from your logger (up to 2 MB, 5000 QSOs per import). CALL, date, time, RSTs, frequency, mode, name, COUNTRY (or DXCC) and comment are imported. A QSO already in your DX log (same call, date and UTC) is skipped as a duplicate. Records that fail the same checks as a manual entry are skipped and listed. If a record has no FP number it is still imported and it counts &mdash; edit it afterwards to add the FP# so it also counts toward Sky Dancers. This import touches only your DX log, never the WAS log.</p>
   <form method="post" action="index.php" enctype="multipart/form-data" class="import-form">
     <input type="hidden" name="action" value="dx_import_adif">
     <label>ADIF file (.adi) <input name="adif" type="file" accept=".adi" required></label>

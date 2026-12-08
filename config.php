@@ -2,6 +2,10 @@
 // ============================================================
 // Flying Pigs Worked All States (WAS) Award - configuration
 // Edit the values in this file to suit your hosting.
+// Version 4.4: FP# is optional for counting and for accounts
+// (Javelina awards accounts), and two special all-FP awards
+// are issued alongside the standard ones - Golden Pig (WAS)
+// and Sky Dancers (DX). See README.txt.
 // ============================================================
 
 // --- Database location --------------------------------------
@@ -71,15 +75,24 @@ define('FPWAS_ADMINS', serialize(array(
 // Prefix for certificate numbers: WAS-001, WAS-002, ...
 define('FPWAS_CERT_PREFIX', 'WAS-');
 
+// Prefixes for the special all-FP award certificates (v4.4):
+// Golden Pig (all 50 states with FP members) is WAS-GP-001,
+// WAS-GP-002, ...; Sky Dancers (a DX level with all FP
+// members) is DX-SD-001, DX-SD-002, ... . Separate series
+// so they never collide with WAS-001 / DX-001.
+define('FPWAS_GP_CERT_PREFIX', 'WAS-GP-');
+define('FPWAS_SD_CERT_PREFIX', 'DX-SD-');
+
 // --- DX Award (v3) ------------------------------------------
 // APPROVED by the club leaders (N8IE, KB9BVN, W0EB) on
 // 2026-12-04. DX means a station OUTSIDE the US and Canada
 // (the club's PigWalk rule: "Canada:US Contacts not
-// considered DX"). A DX QSO counts only when the other
-// station has an FP number (both sides QRP and FP member to
-// count, same as WAS/WAP); a Javelina (no FP#) is logged but
-// does not count. The award counts DISTINCT countries worked
-// (case-insensitive). Levels are applied for in turn: the
+// considered DX"). Since v4.4 a DX QSO counts whether or
+// not the other station has an FP number (both sides QRP
+// still, same as WAS); a Javelina (no FP#) is logged and
+// counts, but does not count toward the all-FP special
+// award (Sky Dancers). The award counts DISTINCT countries
+// worked (case-insensitive). Levels are applied for in turn: the
 // member applies for the next level once they have worked
 // that many countries, and each level earns its own
 // certificate (DX-001, DX-002, ...). Change the numbers or

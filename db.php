@@ -85,8 +85,10 @@ function fpwas_create_schema(PDO $pdo) {
     // who logged it (the pair, because a callsign can be
     // reissued). fp is the worked station's FP number; a QSO
     // with no FP number is a Javelina (the club's term for a
-    // station with no FP number): it is logged, but it does
-    // not count toward Worked All States.
+    // station with no FP number). Since v4.4 a Javelina QSO
+    // counts toward Worked All States like any other QSO -
+    // the FP number is optional - but it does not count
+    // toward the all-FP special award (Golden Pig).
     $pdo->exec("CREATE TABLE IF NOT EXISTS qsos (
         id         INTEGER PRIMARY KEY AUTOINCREMENT,
         owner_call TEXT NOT NULL,
@@ -110,10 +112,12 @@ function fpwas_create_schema(PDO $pdo) {
     $pdo->exec("CREATE INDEX IF NOT EXISTS idx_qsos_spc ON qsos(owner_call, owner_fpn, spc)");
 
     // One row per award application. snapshot is JSON:
-    //   state => {qso_id, call, date, utc, mode, conf}
+    //   state => {qso_id, call, date, utc, mode, conf, fp}
     // recorded at apply time so the admin reviews exactly what
     // was submitted, even if the log changes afterwards.
-    // status: pending | approved | rejected
+    // 'fp' is the worked station's FP number on the counting
+    // QSO ('' when none) - v4.4, used to decide the special
+    // all-FP award. status: pending | approved | rejected
     $pdo->exec("CREATE TABLE IF NOT EXISTS applications (
         id             INTEGER PRIMARY KEY AUTOINCREMENT,
         applicant_call TEXT NOT NULL,
@@ -136,12 +140,13 @@ function fpwas_create_schema(PDO $pdo) {
     // A DX QSO is a contact with a station OUTSIDE the US and
     // Canada (the club's PigWalk rule: "Canada:US Contacts not
     // considered DX"). It records a Country (free text) instead
-    // of an SPC. Like WAS, a DX QSO counts only when the other
-    // station has an FP number; a Javelina (no FP#) is logged
-    // but does not count. The award counts DISTINCT countries
-    // worked. Levels and their names are config constants
-    // (FPWAS_DX_LEVELS in config.php) - approved by the
-    // club leaders (N8IE, KB9BVN, W0EB) on 2026-12-04.
+    // of an SPC. Since v4.4 a DX QSO counts whether or not the
+    // other station has an FP number; a Javelina (no FP#) is
+    // logged and counts, but does not count toward the all-FP
+    // special award (Sky Dancers). The award counts DISTINCT
+    // countries worked. Levels and their names are config
+    // constants (FPWAS_DX_LEVELS in config.php) - approved by
+    // the club leaders (N8IE, KB9BVN, W0EB) on 2026-12-04.
     $pdo->exec("CREATE TABLE IF NOT EXISTS dx_qsos (
         id         INTEGER PRIMARY KEY AUTOINCREMENT,
         owner_call TEXT NOT NULL,
@@ -165,11 +170,14 @@ function fpwas_create_schema(PDO $pdo) {
     $pdo->exec("CREATE INDEX IF NOT EXISTS idx_dxqsos_country ON dx_qsos(owner_call, owner_fpn, country)");
 
     // One row per DX award application. snapshot is JSON:
-    //   country => {qso_id, call, date, utc, mode, conf}
+    //   country => {qso_id, call, date, utc, mode, conf, fp}
     // recorded at apply time, exactly like the WAS snapshot.
-    // level is the threshold applied for (e.g. 10) and
-    // level_name its name (e.g. "Piglet"). status: pending |
-    // approved | rejected. cert_number is DX-001, DX-002, ...
+    // 'fp' is the worked station's FP number on the counting
+    // QSO ('' when none) - v4.4, used to decide the special
+    // all-FP award. level is the threshold applied for
+    // (e.g. 10) and level_name its name (e.g. "Piglet").
+    // status: pending | approved | rejected. cert_number is
+    // DX-001, DX-002, ...
     $pdo->exec("CREATE TABLE IF NOT EXISTS dx_applications (
         id             INTEGER PRIMARY KEY AUTOINCREMENT,
         applicant_call TEXT NOT NULL,
@@ -190,6 +198,48 @@ function fpwas_create_schema(PDO $pdo) {
     $pdo->exec("CREATE INDEX IF NOT EXISTS idx_dxapps_status ON dx_applications(status)");
     $pdo->exec("CREATE INDEX IF NOT EXISTS idx_dxapps_applicant ON dx_applications(applicant_call, applicant_fpn)");
 
+    // Special all-FP awards (v4.4). One row per special award
+    // issued. A special award is earned IN ADDITION to the
+    // standard award, never instead of it: when the admin
+    // approves a standard application whose snapshot is all
+    // FP (every counting QSO has an FP number), the matching
+    // special award is issued in the same transaction.
+    //   award_type: 'golden_pig' (WAS, all 50 states with FP
+    //     members) or 'sky_dancers' (DX, a level reached with
+    //     all FP members).
+    //   base_type / base_id: the standard application it rides
+    //     on ('was' + applications.id, or 'dx' +
+    //     dx_applications.id). One special award per standard
+    //     application, so the pair is unique.
+    //   level / level_name: the DX level for Sky Dancers
+    //     (0 / '' for the Golden Pig).
+    //   cert_number: WAS-GP-001, WAS-GP-002, ... for the
+    //     Golden Pig; DX-SD-001, DX-SD-002, ... for Sky
+    //     Dancers - separate series so they never collide
+    //     with WAS-001 / DX-001. Created by
+    //     fpwas_create_schema() with CREATE TABLE IF NOT
+    //     EXISTS, so an existing live database gains this
+    //     table on the next page load after the v4.4 files
+    //     are uploaded - no manual migration, and existing
+    //     users, QSOs and applications are untouched.
+    $pdo->exec("CREATE TABLE IF NOT EXISTS special_awards (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        award_type     TEXT NOT NULL,
+        base_type      TEXT NOT NULL,
+        base_id        INTEGER NOT NULL,
+        applicant_call TEXT NOT NULL,
+        applicant_fpn  INTEGER NOT NULL,
+        applicant_name TEXT NOT NULL DEFAULT '',
+        level          INTEGER NOT NULL DEFAULT 0,
+        level_name     TEXT NOT NULL DEFAULT '',
+        cert_number    TEXT NOT NULL DEFAULT '',
+        approved_by    TEXT NOT NULL DEFAULT '',
+        approved_at    INTEGER NOT NULL DEFAULT 0,
+        UNIQUE(base_type, base_id)
+    )");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_special_type ON special_awards(award_type)");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_special_applicant ON special_awards(applicant_call, applicant_fpn)");
+
     // Self-contained award accounts (v2). A member requests
     // access with callsign + FP number + email; the system
     // emails them a random password and stores ONLY its
@@ -199,6 +249,14 @@ function fpwas_create_schema(PDO $pdo) {
     // (reissued calls, e.g. K1TXU), so the unique key is the
     // callsign + FP number pair, and login tries each account
     // holding that callsign until a password matches.
+    // Since v4.4 a non-member can also hold an account: a
+    // Javelina awards account has fp_number = 0 (no FP
+    // number), created when the FP# field is left blank on
+    // "Need a password?" - the callsign must NOT be on the
+    // roster (a roster callsign registers as a member, with
+    // its FP number). Javelina accounts log QSOs and earn
+    // the standard WAS/DX awards exactly like member
+    // accounts; they cannot earn the special all-FP awards.
     $pdo->exec("CREATE TABLE IF NOT EXISTS users (
         id            INTEGER PRIMARY KEY AUTOINCREMENT,
         callsign      TEXT NOT NULL,
@@ -320,14 +378,21 @@ function fpwas_countable_spc($spc) {
 }
 
 // Worked states for one member, from their log.
-// A state counts when there is a logged QSO with that SPC and
-// an FP number present. A QSO with no FP number is a Javelina
-// (the club's term for a station with no FP number): it is
-// logged, but it does not count. The Conf checkbox is recorded
-// and shown but does not gate the count; the admin is the
-// final check.
-// Returns array state => qso row (the earliest qualifying QSO
-// for that state, so the grid shows who worked it first).
+// Since v4.4 a state counts when there is a logged QSO
+// with that SPC, whether or not it has an FP number: the
+// FP number is optional. A QSO with no FP number is a
+// Javelina (the club's term for a station with no FP
+// number) - it is logged and it counts, but it does not
+// count toward the all-FP special award (Golden Pig). The
+// Conf checkbox is recorded and shown but does not gate
+// the count; the admin is the final check.
+// Returns array state => qso row (the counting QSO for
+// that state). When the member has worked the state with
+// an FP member, the counting QSO is the EARLIEST FP QSO
+// for the state - so working an FP member in a state
+// "upgrades" it toward the Golden Pig even if a Javelina
+// was worked there first. When no FP QSO exists for the
+// state, the counting QSO is the earliest QSO overall.
 function fpwas_worked_states(PDO $pdo, $ownerCall, $ownerFpn) {
     $states = fpwas_us_states();
     $stmt = $pdo->prepare(
@@ -335,68 +400,74 @@ function fpwas_worked_states(PDO $pdo, $ownerCall, $ownerFpn) {
          ORDER BY qso_date ASC, utc ASC, id ASC"
     );
     $stmt->execute(array(':c' => $ownerCall, ':f' => (int)$ownerFpn));
-    $worked = array();
+    $first = array();
+    $firstFp = array();
     while ($row = $stmt->fetch()) {
-        if (trim((string)$row['fp']) === '') {
-            continue; // Javelina QSO: logged, but does not count
-        }
         $spc = fpwas_canonical_spc($row['spc']);
         if (!isset($states[$spc])) {
             continue;
         }
-        if (!isset($worked[$spc])) {
+        if (!isset($first[$spc])) {
             $row['spc_canonical'] = $spc;
-            $worked[$spc] = $row;
+            $first[$spc] = $row;
         }
+        if (trim((string)$row['fp']) !== '' && !isset($firstFp[$spc])) {
+            $row['spc_canonical'] = $spc;
+            $firstFp[$spc] = $row;
+        }
+    }
+    $worked = array();
+    foreach ($first as $spc => $row) {
+        $worked[$spc] = isset($firstFp[$spc]) ? $firstFp[$spc] : $row;
     }
     return $worked;
 }
 
-// States where the member has only Javelina QSOs logged - a
-// QSO with no FP number, for a countable SPC, and no counting
-// QSO for that state. These states still show as missing, so
-// the UI can say plainly why: the only QSO logged there is a
-// Javelina, and a Javelina does not count.
-// Returns array state => earliest Javelina QSO row.
-function fpwas_javelina_states(PDO $pdo, $ownerCall, $ownerFpn) {
-    $states = fpwas_us_states();
-    $worked = fpwas_worked_states($pdo, $ownerCall, $ownerFpn);
-    $stmt = $pdo->prepare(
-        "SELECT * FROM qsos WHERE owner_call = :c AND owner_fpn = :f
-         ORDER BY qso_date ASC, utc ASC, id ASC"
-    );
-    $stmt->execute(array(':c' => $ownerCall, ':f' => (int)$ownerFpn));
-    $jav = array();
-    while ($row = $stmt->fetch()) {
+// How many of the counting QSOs in $rows (a worked-states
+// or worked-countries array) have an FP number. Used for
+// the "X with FP#" progress line and the Golden Pig / Sky
+// Dancers qualification.
+function fpwas_count_with_fp($rows) {
+    $n = 0;
+    foreach ($rows as $row) {
         if (trim((string)$row['fp']) !== '') {
-            continue; // has an FP number: not a Javelina
-        }
-        $spc = fpwas_canonical_spc($row['spc']);
-        if (!isset($states[$spc]) || isset($worked[$spc])) {
-            continue; // not a state, or the state already counts
-        }
-        if (!isset($jav[$spc])) {
-            $row['spc_canonical'] = $spc;
-            $jav[$spc] = $row;
+            $n++;
         }
     }
-    return $jav;
+    return $n;
+}
+
+// True when $rows is non-empty and EVERY counting QSO in
+// it has an FP number - the trigger for a special all-FP
+// award (Golden Pig for WAS, Sky Dancers for DX).
+function fpwas_all_have_fp($rows) {
+    if (empty($rows)) {
+        return false;
+    }
+    foreach ($rows as $row) {
+        if (trim((string)$row['fp']) === '') {
+            return false;
+        }
+    }
+    return true;
 }
 
 // Per-state progress summary for one member.
 // Returns array state code => array(
 //   'status' => 'missing' | 'worked' | 'confirmed' | 'javelina',
-//   'qso'    => earliest qualifying QSO row, or null,
+//   'qso'    => counting QSO row (FP-preferred, as in
+//     fpwas_worked_states), or null,
 //   'javelina_qso' => earliest Javelina QSO row for the state, or null,
-//   'any_confirmed' => 1 when any qualifying QSO for the
-//     state is marked Confirmed, else 0).
-// A state is 'confirmed' when any qualifying QSO for it is
-// confirmed; 'worked' when it has a qualifying QSO but none
-// confirmed. A QSO qualifies when it has that SPC and an FP
-// number. A state is 'javelina' when it has no qualifying QSO
-// but does have a Javelina QSO logged - a QSO with no FP
-// number. A Javelina is logged, but it does not count, so a
-// 'javelina' state is still needed. DC is folded into MD.
+//   'any_confirmed' => 1 when any QSO for the state is
+//     marked Confirmed, else 0).
+// A state is 'confirmed' when any QSO for it is confirmed;
+// 'worked' when it has a QSO but none confirmed. Since
+// v4.4 a QSO counts with or without an FP number, so a
+// state with only Javelina QSOs is WORKED - but its status
+// is 'javelina' (worked, no FP number yet) so the map and
+// grid can still show that it does not count toward the
+// Golden Pig. A 'javelina' state is worked and is NOT
+// still needed. DC is folded into MD.
 function fpwas_state_summary(PDO $pdo, $ownerCall, $ownerFpn) {
     $states = fpwas_us_states();
     $summary = array();
@@ -408,33 +479,45 @@ function fpwas_state_summary(PDO $pdo, $ownerCall, $ownerFpn) {
          ORDER BY qso_date ASC, utc ASC, id ASC"
     );
     $stmt->execute(array(':c' => $ownerCall, ':f' => (int)$ownerFpn));
+    $first = array();
+    $firstFp = array();
     while ($row = $stmt->fetch()) {
         $spc = fpwas_canonical_spc($row['spc']);
         if (!isset($states[$spc])) {
             continue;
         }
+        if (!isset($first[$spc])) {
+            $row['spc_canonical'] = $spc;
+            $first[$spc] = $row;
+        }
         if (trim((string)$row['fp']) === '') {
-            // Javelina QSO: logged, but does not count. Remember
-            // it so the UI can say why this state is still needed.
+            // Javelina QSO: it counts now, but it is not an
+            // FP QSO. Remember the earliest one so the UI can
+            // show it when the state has no FP QSO at all.
             if ($summary[$spc]['javelina_qso'] === null) {
                 $row['spc_canonical'] = $spc;
                 $summary[$spc]['javelina_qso'] = $row;
             }
-            continue;
-        }
-        if ($summary[$spc]['qso'] === null) {
-            $row['spc_canonical'] = $spc;
-            $summary[$spc]['qso'] = $row;
+        } else {
+            if (!isset($firstFp[$spc])) {
+                $row['spc_canonical'] = $spc;
+                $firstFp[$spc] = $row;
+            }
         }
         if ((int)$row['confirmed'] === 1) {
             $summary[$spc]['any_confirmed'] = 1;
         }
     }
     foreach ($summary as $code => &$s) {
-        if ($s['qso'] !== null) {
-            $s['status'] = $s['any_confirmed'] ? 'confirmed' : 'worked';
-        } elseif ($s['javelina_qso'] !== null) {
-            $s['status'] = 'javelina';
+        if (isset($first[$code])) {
+            // Counting QSO: the earliest FP QSO when there is
+            // one, else the earliest QSO overall.
+            $s['qso'] = isset($firstFp[$code]) ? $firstFp[$code] : $first[$code];
+            if (isset($firstFp[$code])) {
+                $s['status'] = $s['any_confirmed'] ? 'confirmed' : 'worked';
+            } else {
+                $s['status'] = 'javelina'; // worked, no FP# yet
+            }
         }
     }
     unset($s);
@@ -464,71 +547,61 @@ function fpwas_dx_levels() {
     return $levels;
 }
 
-// Countries worked (with an FP number) for one member, from
-// their DX log. A DX QSO counts only when the other station
-// has an FP number; a Javelina (no FP#) is logged but does
-// not count. Returns array country-key => earliest qualifying
-// QSO row (the row carries 'country_key' and 'country' as
-// first logged, so the UI shows who worked it first).
+// Countries worked for one member, from their DX log.
+// Since v4.4 a DX QSO counts whether or not the other
+// station has an FP number: the FP number is optional.
+// A Javelina (no FP#) is logged and counts, but does not
+// count toward the all-FP special award (Sky Dancers).
+// Returns array country-key => counting QSO row (the row
+// carries 'country_key' and 'country' as first logged).
+// Like WAS, when the member has worked the country with
+// an FP member, the counting QSO is the EARLIEST FP QSO
+// for the country; otherwise it is the earliest QSO.
 function fpwas_dx_worked_countries(PDO $pdo, $ownerCall, $ownerFpn) {
     $stmt = $pdo->prepare(
         "SELECT * FROM dx_qsos WHERE owner_call = :c AND owner_fpn = :f
          ORDER BY qso_date ASC, utc ASC, id ASC"
     );
     $stmt->execute(array(':c' => $ownerCall, ':f' => (int)$ownerFpn));
-    $worked = array();
+    $first = array();
+    $firstFp = array();
     while ($row = $stmt->fetch()) {
-        if (trim((string)$row['fp']) === '') {
-            continue; // Javelina QSO: logged, but does not count
-        }
         $key = fpwas_dx_norm_country($row['country']);
-        if ($key === '' || isset($worked[$key])) {
+        if ($key === '') {
             continue;
         }
-        $row['country_key'] = $key;
-        $worked[$key] = $row;
+        if (!isset($first[$key])) {
+            $row['country_key'] = $key;
+            $first[$key] = $row;
+        }
+        if (trim((string)$row['fp']) !== '' && !isset($firstFp[$key])) {
+            $row['country_key'] = $key;
+            $firstFp[$key] = $row;
+        }
+    }
+    $worked = array();
+    foreach ($first as $key => $row) {
+        $worked[$key] = isset($firstFp[$key]) ? $firstFp[$key] : $row;
     }
     return $worked;
-}
-
-// Countries where the member has only Javelina DX QSOs
-// logged - no counting QSO for that country. These countries
-// still do not count, so the UI can say plainly why.
-// Returns array country-key => earliest Javelina QSO row.
-function fpwas_dx_javelina_countries(PDO $pdo, $ownerCall, $ownerFpn) {
-    $worked = fpwas_dx_worked_countries($pdo, $ownerCall, $ownerFpn);
-    $stmt = $pdo->prepare(
-        "SELECT * FROM dx_qsos WHERE owner_call = :c AND owner_fpn = :f
-         ORDER BY qso_date ASC, utc ASC, id ASC"
-    );
-    $stmt->execute(array(':c' => $ownerCall, ':f' => (int)$ownerFpn));
-    $jav = array();
-    while ($row = $stmt->fetch()) {
-        if (trim((string)$row['fp']) !== '') {
-            continue; // has an FP number: not a Javelina
-        }
-        $key = fpwas_dx_norm_country($row['country']);
-        if ($key === '' || isset($worked[$key]) || isset($jav[$key])) {
-            continue;
-        }
-        $row['country_key'] = $key;
-        $jav[$key] = $row;
-    }
-    return $jav;
 }
 
 // Per-country DX progress summary for one member.
 // Returns array country-key => array(
 //   'status' => 'worked' | 'confirmed' | 'javelina',
 //   'country' => display name (first logged),
-//   'qso'    => earliest qualifying QSO row, or null,
+//   'qso'    => counting QSO row (FP-preferred, as in
+//     fpwas_dx_worked_countries), or null,
 //   'javelina_qso' => earliest Javelina QSO row, or null,
-//   'any_confirmed' => 1 when any qualifying QSO for the
-//     country is marked Confirmed, else 0).
-// A country is 'confirmed' when any qualifying QSO for it is
-// confirmed; 'worked' when it has a qualifying QSO but none
-// confirmed. A country is 'javelina' when it has no qualifying
-// QSO but does have a Javelina QSO logged.
+//   'any_confirmed' => 1 when any QSO for the country is
+//     marked Confirmed, else 0).
+// A country is 'confirmed' when any QSO for it is
+// confirmed; 'worked' when it has a QSO but none
+// confirmed. Since v4.4 a QSO counts with or without an
+// FP number, so a country with only Javelina QSOs is
+// WORKED - but its status is 'javelina' (worked, no FP
+// number yet) so the map can still show that it does not
+// count toward Sky Dancers.
 function fpwas_dx_summary(PDO $pdo, $ownerCall, $ownerFpn) {
     $summary = array();
     $stmt = $pdo->prepare(
@@ -536,6 +609,8 @@ function fpwas_dx_summary(PDO $pdo, $ownerCall, $ownerFpn) {
          ORDER BY qso_date ASC, utc ASC, id ASC"
     );
     $stmt->execute(array(':c' => $ownerCall, ':f' => (int)$ownerFpn));
+    $first = array();
+    $firstFp = array();
     while ($row = $stmt->fetch()) {
         $key = fpwas_dx_norm_country($row['country']);
         if ($key === '') {
@@ -547,24 +622,33 @@ function fpwas_dx_summary(PDO $pdo, $ownerCall, $ownerFpn) {
                 'qso' => null, 'javelina_qso' => null, 'any_confirmed' => 0,
             );
         }
+        if (!isset($first[$key])) {
+            $row['country_key'] = $key;
+            $first[$key] = $row;
+        }
         if (trim((string)$row['fp']) === '') {
             if ($summary[$key]['javelina_qso'] === null) {
                 $row['country_key'] = $key;
                 $summary[$key]['javelina_qso'] = $row;
             }
-            continue;
-        }
-        if ($summary[$key]['qso'] === null) {
-            $row['country_key'] = $key;
-            $summary[$key]['qso'] = $row;
+        } else {
+            if (!isset($firstFp[$key])) {
+                $row['country_key'] = $key;
+                $firstFp[$key] = $row;
+            }
         }
         if ((int)$row['confirmed'] === 1) {
             $summary[$key]['any_confirmed'] = 1;
         }
     }
     foreach ($summary as $key => &$s) {
-        if ($s['qso'] !== null) {
-            $s['status'] = $s['any_confirmed'] ? 'confirmed' : 'worked';
+        if (isset($first[$key])) {
+            $s['qso'] = isset($firstFp[$key]) ? $firstFp[$key] : $first[$key];
+            if (isset($firstFp[$key])) {
+                $s['status'] = $s['any_confirmed'] ? 'confirmed' : 'worked';
+            } else {
+                $s['status'] = 'javelina'; // worked, no FP# yet
+            }
         }
     }
     unset($s);
@@ -611,6 +695,143 @@ function fpwas_dx_next_cert_number(PDO $pdo) {
     )->fetchColumn();
     $n = ($max === null || $max === false) ? 0 : (int)$max;
     return FPWAS_DX_CERT_PREFIX . str_pad($n + 1, 3, '0', STR_PAD_LEFT);
+}
+
+// ---- Special all-FP awards (v4.4) ----
+
+// Next Golden Pig certificate number (WAS-GP-001,
+// WAS-GP-002, ...), computed inside the caller's
+// transaction so two approvals cannot take the same number.
+function fpwas_gp_next_cert_number(PDO $pdo) {
+    $max = $pdo->query(
+        "SELECT MAX(CAST(SUBSTR(cert_number, " . (strlen(FPWAS_GP_CERT_PREFIX) + 1) . ") AS INTEGER))
+         FROM special_awards WHERE award_type = 'golden_pig'"
+    )->fetchColumn();
+    $n = ($max === null || $max === false) ? 0 : (int)$max;
+    return FPWAS_GP_CERT_PREFIX . str_pad($n + 1, 3, '0', STR_PAD_LEFT);
+}
+
+// Next Sky Dancers certificate number (DX-SD-001,
+// DX-SD-002, ...), same pattern as the Golden Pig.
+function fpwas_sd_next_cert_number(PDO $pdo) {
+    $max = $pdo->query(
+        "SELECT MAX(CAST(SUBSTR(cert_number, " . (strlen(FPWAS_SD_CERT_PREFIX) + 1) . ") AS INTEGER))
+         FROM special_awards WHERE award_type = 'sky_dancers'"
+    )->fetchColumn();
+    $n = ($max === null || $max === false) ? 0 : (int)$max;
+    return FPWAS_SD_CERT_PREFIX . str_pad($n + 1, 3, '0', STR_PAD_LEFT);
+}
+
+// How many entries in this application snapshot have an
+// FP number. $snapshot is the decoded JSON snapshot
+// (state/country => entry). Every entry carries 'fp' - the
+// worked station's FP number on the counting QSO ('' when
+// none). Snapshots written before v4.4 have no 'fp' key;
+// for those, fall back to the live log (look the QSO up by
+// qso_id) - best effort, and a QSO that is gone from the
+// live log counts as not FP. $baseType is 'was' or 'dx'.
+function fpwas_snapshot_fp_count(PDO $pdo, $snapshot, $baseType) {
+    if (!is_array($snapshot) || empty($snapshot)) {
+        return 0;
+    }
+    $table = ($baseType === 'dx') ? 'dx_qsos' : 'qsos';
+    $lookup = null;
+    $n = 0;
+    foreach ($snapshot as $entry) {
+        if (!is_array($entry)) {
+            continue;
+        }
+        if (isset($entry['fp'])) {
+            if (trim((string)$entry['fp']) !== '') {
+                $n++;
+            }
+            continue;
+        }
+        // Legacy snapshot (pre-v4.4): no 'fp' in the entry.
+        // Look the QSO up in the live log by its id.
+        if ($lookup === null) {
+            $lookup = $pdo->prepare("SELECT fp FROM $table WHERE id = :id");
+        }
+        $lookup->execute(array(':id' => isset($entry['qso_id']) ? (int)$entry['qso_id'] : 0));
+        $row = $lookup->fetch();
+        if ($row && trim((string)$row['fp']) !== '') {
+            $n++;
+        }
+    }
+    return $n;
+}
+
+// Is this application snapshot all FP? Every entry must
+// have a non-empty 'fp' - the worked station's FP number
+// on the counting QSO. This is the trigger for the Golden
+// Pig (WAS: all 50 states with FP members). For DX the
+// trigger is different - the level is a threshold, so Sky
+// Dancers needs fpwas_snapshot_fp_count() >= the level,
+// not every entry (a member with 25 countries, 20 of them
+// FP, still earns Sky Dancers for the Piglet level of 10).
+// $baseType is 'was' or 'dx'.
+function fpwas_snapshot_all_fp(PDO $pdo, $snapshot, $baseType) {
+    if (!is_array($snapshot) || empty($snapshot)) {
+        return false;
+    }
+    return fpwas_snapshot_fp_count($pdo, $snapshot, $baseType) === count($snapshot);
+}
+
+// Issue a special award alongside a standard approval.
+// Called INSIDE the approval transaction in admin.php, so
+// the standard certificate and the special certificate are
+// issued together or not at all. $awardType is
+// 'golden_pig' or 'sky_dancers'; $baseType is 'was' or
+// 'dx' and $baseId the standard application's id; $app is
+// the standard application row; $level/$levelName are the
+// DX level (0 / '' for the Golden Pig). Returns the new
+// special certificate number.
+function fpwas_issue_special_award(PDO $pdo, $awardType, $baseType, $baseId, $app, $level, $levelName, $admin, $now) {
+    $cert = ($awardType === 'golden_pig')
+        ? fpwas_gp_next_cert_number($pdo)
+        : fpwas_sd_next_cert_number($pdo);
+    $stmt = $pdo->prepare(
+        "INSERT INTO special_awards (award_type, base_type, base_id, applicant_call, applicant_fpn, applicant_name, level, level_name, cert_number, approved_by, approved_at)
+         VALUES (:t, :bt, :bi, :c, :f, :n, :l, :ln, :cert, :by, :at)"
+    );
+    $stmt->execute(array(
+        ':t' => $awardType, ':bt' => $baseType, ':bi' => (int)$baseId,
+        ':c' => $app['applicant_call'], ':f' => (int)$app['applicant_fpn'],
+        ':n' => $app['applicant_name'], ':l' => (int)$level, ':ln' => $levelName,
+        ':cert' => $cert, ':by' => $admin, ':at' => (int)$now,
+    ));
+    return $cert;
+}
+
+// All special awards of one type, for the holders lists.
+// $awardType is 'golden_pig' or 'sky_dancers'.
+function fpwas_special_awards(PDO $pdo, $awardType) {
+    $stmt = $pdo->prepare(
+        "SELECT * FROM special_awards WHERE award_type = :t ORDER BY cert_number ASC"
+    );
+    $stmt->execute(array(':t' => $awardType));
+    return $stmt->fetchAll();
+}
+
+// The special award issued for one standard application,
+// or false. $baseType is 'was' or 'dx'.
+function fpwas_special_award_for_base(PDO $pdo, $baseType, $baseId) {
+    $stmt = $pdo->prepare(
+        "SELECT * FROM special_awards WHERE base_type = :bt AND base_id = :bi LIMIT 1"
+    );
+    $stmt->execute(array(':bt' => $baseType, ':bi' => (int)$baseId));
+    return $stmt->fetch();
+}
+
+// One member's special awards, for their own "collect your
+// certificate" notice. $awardType is 'golden_pig' or
+// 'sky_dancers'.
+function fpwas_my_special_awards(PDO $pdo, $ownerCall, $ownerFpn, $awardType) {
+    $stmt = $pdo->prepare(
+        "SELECT * FROM special_awards WHERE applicant_call = :c AND applicant_fpn = :f AND award_type = :t ORDER BY cert_number ASC"
+    );
+    $stmt->execute(array(':c' => $ownerCall, ':f' => (int)$ownerFpn, ':t' => $awardType));
+    return $stmt->fetchAll();
 }
 
 // Notify the admins that a member has applied for the DX
@@ -822,6 +1043,73 @@ function fpwas_roster_lookup(PDO $pdo, $call, $fp) {
         return fpwas_roster_lookup_external($ext, $call, $fp);
     }
     $m = fpwas_lookup_member($pdo, $call, $fp);
+    if (!$m) {
+        return false;
+    }
+    return array(
+        'fpn' => (int)$m['fpn'],
+        'callsign' => $m['callsign'],
+        'firstname' => $m['firstname'],
+        'state' => $m['state'],
+        'is_sk' => (int)$m['is_sk'],
+        'is_admin' => (int)$m['is_admin'],
+    );
+}
+
+// Look a member up by callsign ALONE (no FP number).
+// Used by Javelina registration (v4.4): a callsign the
+// roster holds belongs to a member, so it cannot register
+// as a Javelina - it must register with its FP number.
+// Returns the normalised member row, or false. When the
+// callsign is held by more than one member (reissued
+// calls, e.g. K1TXU), a living member is returned in
+// preference to a Silent Key. Reads from the same roster
+// source as fpwas_roster_lookup (main database read-only,
+// or the local members table).
+function fpwas_roster_lookup_callsign(PDO $pdo, $call) {
+    $call = fpwas_normalise_callsign($call);
+    if ($call === '') {
+        return false;
+    }
+    $ext = fpwas_roster_db_path();
+    if ($ext !== '') {
+        try {
+            $db = fpwas_roster_db_open_ro($ext);
+            // The main DB stores SKs as "N9KH (SK)", so an
+            // exact match on the callsign column never finds
+            // them: match on the callsign prefix and compare
+            // the normalised callsign in PHP.
+            $stmt = $db->prepare("SELECT fpn, callsign, firstname, state, super FROM members WHERE callsign LIKE :c");
+            $stmt->execute(array(':c' => $call . '%'));
+            $skRow = false;
+            while ($row = $stmt->fetch()) {
+                list($normCall, $isSk) = fpwas_roster_external_callsign($row['callsign']);
+                if ($normCall !== $call) {
+                    continue;
+                }
+                $member = array(
+                    'fpn' => (int)$row['fpn'],
+                    'callsign' => $normCall,
+                    'firstname' => strtoupper(trim((string)$row['firstname'])),
+                    'state' => strtoupper(trim((string)$row['state'])),
+                    'is_sk' => $isSk ? 1 : 0,
+                    'is_admin' => ((int)$row['super'] === 1) ? 1 : 0,
+                );
+                if (!$isSk) {
+                    return $member; // living member: prefer it
+                }
+                if (!$skRow) {
+                    $skRow = $member;
+                }
+            }
+            return $skRow;
+        } catch (Exception $e) {
+            return false;
+        }
+    }
+    $stmt = $pdo->prepare("SELECT * FROM members WHERE callsign = :c ORDER BY is_sk ASC");
+    $stmt->execute(array(':c' => $call));
+    $m = $stmt->fetch();
     if (!$m) {
         return false;
     }

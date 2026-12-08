@@ -9,6 +9,15 @@
 // The password is never shown on screen. The email is
 // user-supplied (the roster has no emails); the FP number
 // is the membership check.
+//
+// Since v4.4 a non-member can also hold an account: leave
+// the FP# field blank on "Need a password?" and the system
+// creates a Javelina awards account (fp_number = 0, no
+// roster check - the callsign must NOT be on the roster).
+// A Javelina account logs QSOs and earns the standard
+// WAS/DX awards exactly like a member account. It shares
+// the same emailed-password login, and the same "Forgot
+// your password" form (leave FP# blank there too).
 // ============================================================
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/mail.php';
@@ -42,16 +51,28 @@ function fpwas_session_start() {
 // present and this page has no login of its own yet, set
 // the awards keys from it. An FP member (is_javelina = 0)
 // is logged in here with the same account. A Javelina
-// (is_javelina = 1) has no awards account, so they are
-// NOT logged in here - and any awards keys left over from
-// an earlier FP login are cleared, so a Javelina can never
-// inherit them.
+// (is_javelina = 1) has no awards account on the CHAT side,
+// so they are NOT logged in here - and any awards keys
+// left over from an earlier FP login are cleared, so a
+// Javelina can never inherit them. The one exception (v4.4):
+// a Javelina AWARDS account (fp_number 0, same callsign)
+// is a real awards identity, so when the shared key is a
+// Javelina with the same callsign as the awards session,
+// the awards session is kept - logging into the chat as a
+// Javelina must not log a Javelina awards member out of
+// the awards system.
 function fpwas_sso_adopt() {
     if (empty($_SESSION['fp_user']) || !is_array($_SESSION['fp_user'])) {
         return;
     }
     $u = $_SESSION['fp_user'];
     if (!empty($u['is_javelina'])) {
+        $wasCall = isset($_SESSION['fpwas_call']) ? (string)$_SESSION['fpwas_call'] : '';
+        $wasFpn = isset($_SESSION['fpwas_fpn']) ? (int)$_SESSION['fpwas_fpn'] : null;
+        if ($wasFpn === 0 && $wasCall !== '' && isset($u['call'])
+            && strtoupper($wasCall) === strtoupper((string)$u['call'])) {
+            return; // same Javelina, keep the awards session
+        }
         unset($_SESSION['fpwas_call'], $_SESSION['fpwas_fpn'],
               $_SESSION['fpwas_name'], $_SESSION['fpwas_email']);
         return;
@@ -69,7 +90,11 @@ function fpwas_sso_adopt() {
 
 function fpwas_logged_in() {
     fpwas_sso_adopt();
-    return !empty($_SESSION['fpwas_call']) && !empty($_SESSION['fpwas_fpn']);
+    // fpwas_fpn is 0 for a Javelina awards account (v4.4),
+    // and empty(0) is true in PHP - so check isset, not
+    // !empty, for the FP number.
+    return !empty($_SESSION['fpwas_call'])
+        && isset($_SESSION['fpwas_fpn']) && $_SESSION['fpwas_fpn'] !== '';
 }
 
 function fpwas_me() {
@@ -117,13 +142,15 @@ function fpwas_do_login($user) {
     $_SESSION['fpwas_email'] = $user['email'];
     // Shared key for single sign-on: the chat reads this
     // and logs the member in there too. The FP number is
-    // stored negative (the awards convention).
+    // stored negative (the awards convention). A Javelina
+    // awards account (fp_number 0, v4.4) is a Javelina in
+    // the shared key too, so the chat treats it as one.
     $_SESSION['fp_user'] = array(
         'call'        => $user['callsign'],
         'fpn'         => (int)$user['fp_number'],
         'name'        => $user['name'],
         'email'       => $user['email'],
-        'is_javelina' => 0,
+        'is_javelina' => ((int)$user['fp_number'] === 0) ? 1 : 0,
     );
 }
 
@@ -185,12 +212,56 @@ function fpwas_auth_post(PDO $pdo, $self) {
         $call = fpwas_normalise_callsign(isset($_POST['callsign']) ? $_POST['callsign'] : '');
         $fp = fpwas_parse_fp(isset($_POST['fp']) ? $_POST['fp'] : '');
         $email = trim(isset($_POST['email']) ? $_POST['email'] : '');
-        if ($call === '' || $fp === '' || $email === '') {
-            $errors[] = 'Enter your callsign, FP number and email address.';
+        if ($call === '' || $email === '') {
+            $errors[] = 'Enter your callsign and email address.';
         } elseif (!fpwas_valid_callsign($call)) {
             $errors[] = 'That callsign does not look valid.';
         } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $errors[] = 'That email address does not look valid.';
+        } elseif ($fp === '') {
+            // Javelina awards account (v4.4): no FP number.
+            // The callsign must NOT be on the roster - a
+            // roster callsign belongs to a member, who must
+            // register with their FP number instead. A Silent
+            // Key callsign is refused too. The account is
+            // created with fp_number = 0 and the same emailed
+            // random password as a member account.
+            $member = fpwas_roster_lookup_callsign($pdo, $call);
+            if ($member && (int)$member['is_sk'] === 1) {
+                $errors[] = $call . ' is a Silent Key. This logbook is for the living, OM - 73 and rest easy.';
+            } elseif ($member) {
+                $errors[] = $call . ' is on the club roster - you are a Flying Pig. Enter your FP number above to request a member password instead.';
+            } elseif (!empty(fpwas_find_users_by_call($pdo, $call))) {
+                $errors[] = 'An account already exists for that callsign. Use "Forgot your password" below to have a new one emailed.';
+            } else {
+                $password = fpwas_random_password();
+                $stmt = $pdo->prepare(
+                    "INSERT INTO users (callsign, fp_number, name, email, password_hash, created_at, updated_at)
+                     VALUES (:c, 0, '', :e, :h, :t, :t)"
+                );
+                $stmt->execute(array(
+                    ':c' => $call, ':e' => $email,
+                    ':h' => password_hash($password, PASSWORD_DEFAULT),
+                    ':t' => time(),
+                ));
+                $subject = 'Your Flying Pigs Worked All States password';
+                $body = "Hello " . $call . ",\n\n"
+                    . "Here is your password for the Flying Pigs Worked All States award logbook.\n\n"
+                    . 'Callsign: ' . $call . "\n"
+                    . 'Password: ' . $password . "\n\n"
+                    . "You registered as a Javelina (no FP number) - you can log QSOs and earn the\n"
+                    . "standard Worked All States and DX awards. If you are a Flying Pig after all,\n"
+                    . "ask an admin to add your FP number to your account.\n\n"
+                    . "Log in here:\n" . fpwas_base_url() . "/index.php\n\n"
+                    . "This password is only for the Worked All States award system.\n"
+                    . "Keep it somewhere safe, and do not share it.\n\n"
+                    . "73 and oink! - Flying Pigs International QRP Club (W8PIG)\n";
+                if (fpwas_mail($email, $subject, $body)) {
+                    $notice = 'A password has been emailed to ' . $email . '. Check your inbox (and spam folder) - the password is not shown here.';
+                } else {
+                    $errors[] = 'Your account was created, but the password email could not be sent. Use "Forgot your password" below to have a new one emailed.';
+                }
+            }
         } else {
             // The roster lookup reads from whichever roster
             // source is configured: the club's main database
@@ -237,9 +308,10 @@ function fpwas_auth_post(PDO $pdo, $self) {
         $fp = fpwas_parse_fp(isset($_POST['fp']) ? $_POST['fp'] : '');
         $email = trim(isset($_POST['email']) ? $_POST['email'] : '');
         // Generic message either way: do not reveal whether an
-        // account exists for the pair.
+        // account exists for the pair. A blank FP# looks up a
+        // Javelina account (v4.4, fp_number 0).
         $notice = 'If an account matches that callsign, FP number and email, a new password has been emailed to that address.';
-        if ($call !== '' && $fp !== '' && $email !== '') {
+        if ($call !== '' && $email !== '') {
             $user = fpwas_find_user($pdo, $call, (int)$fp);
             if ($user && strcasecmp(trim($user['email']), $email) === 0) {
                 $password = fpwas_random_password();
@@ -248,10 +320,13 @@ function fpwas_auth_post(PDO $pdo, $self) {
                 );
                 $stmt->execute(array(':h' => password_hash($password, PASSWORD_DEFAULT), ':t' => time(), ':id' => (int)$user['id']));
                 $subject = 'Your new Flying Pigs Worked All States password';
-                $body = "Hello " . $user['name'] . " (" . $user['callsign'] . "),\n\n"
+                $fpLine = ((int)$user['fp_number'] !== 0)
+                    ? 'FP#: ' . fpwas_fmt_fp($user['fp_number']) . "\n"
+                    : '';
+                $body = "Hello " . ($user['name'] !== '' ? $user['name'] : $user['callsign']) . " (" . $user['callsign'] . "),\n\n"
                     . "Here is your new password for the Flying Pigs Worked All States award logbook.\n\n"
                     . 'Callsign: ' . $user['callsign'] . "\n"
-                    . 'FP#: ' . fpwas_fmt_fp($user['fp_number']) . "\n"
+                    . $fpLine
                     . 'Password: ' . $password . "\n\n"
                     . "Log in here:\n" . fpwas_base_url() . "/index.php\n\n"
                     . "Your old password no longer works.\n\n"

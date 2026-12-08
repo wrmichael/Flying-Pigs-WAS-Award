@@ -1,7 +1,23 @@
 FLYING PIGS WORKED ALL STATES (WAS) AWARD - PHP + SQLite
-Version 4.3
+Version 4.4
 Club station W8PIG - Flying Pigs International QRP Club
 ========================================================
+
+v4.4: the FP number is now OPTIONAL - for counting, and for
+accounts. A state counts when you have a logged QSO with
+that SPC, with or without an FP number, and a non-member
+can now hold an awards account (a Javelina account: leave
+the FP# field blank on "Need a password?") and earn the
+standard WAS/DX awards. Two special all-FP awards are
+added: the Golden Pig (all 50 states worked with Flying
+Pig members, certificate WAS-GP-001, ...) and Sky Dancers
+(a DX level reached with FP members, certificate
+DX-SD-001, ...). Both are issued with the standard
+certificate when the admin approves, and both certificates
+show two flying pigs dancing in the sky. Upgrading from
+v4.3 needs no database change - the new special_awards
+table is created automatically on the first page load, and
+existing users, QSOs and applications are untouched.
 
 v4.3: the roster database (fpqrp.sqlite3) is now opened with a plain
 path instead of a mode=ro URI. The mode=ro URI failed on the club's
@@ -20,24 +36,29 @@ Members request a password (callsign + FP number + email,
 checked against the real club roster) and the system emails
 them a random password. Only a password hash is stored - the
 password itself is never shown on screen and never kept in
-the database. They log QSOs (call, date, UTC, RSTs, KHz,
-mode, name, SPC, FP#, comment) by hand or by importing an
-ADIF file, and tick a Conf box once a QSO is confirmed. The
-page has two top-level tabs: "WAS Award" and "DX Award".
-Each award tab has its own three sub-tabs - Logbook, Map
-(& Summary for WAS) and ADIF Import / Export - so ADIF
-goes into that award's own log and the two logs never mix.
-The WAS tab holds the logbook, progress summary, US map,
-state grid, Apply button and holders list; the DX tab
-holds a separate DX log and award with its own world map
-(see below). A summary and a US map show the 50 states
-worked, confirmed and still needed. When all 50 are
-worked, the member applies; the admins are notified by
-email, review the 50-state snapshot on the admin page,
+the database. A non-member can request a password too, by
+leaving the FP# field blank - they get a Javelina awards
+account (see "ACCOUNTS AND PASSWORDS" below). They log
+QSOs (call, date, UTC, RSTs, KHz, mode, name, SPC, FP#,
+comment) by hand or by importing an ADIF file, and tick a
+Conf box once a QSO is confirmed. The page has two top-level
+tabs: "WAS Award" and "DX Award". Each award tab has its own
+three sub-tabs - Logbook, Map (& Summary for WAS) and ADIF
+Import / Export - so ADIF goes into that award's own log and
+the two logs never mix. The WAS tab holds the logbook,
+progress summary, US map, state grid, Apply button and
+holders list; the DX tab holds a separate DX log and award
+with its own world map (see below). A summary and a US map
+show the 50 states worked, confirmed and still needed, and
+how many of the worked states are with FP members. When all
+50 are worked, the member applies; the admins are notified
+by email, review the 50-state snapshot on the admin page,
 and approve (issuing certificate WAS-001, WAS-002, ...) or
-reject with a reason. Approved members collect a printable
-certificate from the site, and can download a standalone
-copy.
+reject with a reason. If all 50 counting QSOs were with FP
+members, the Golden Pig certificate (WAS-GP-001, WAS-GP-002,
+...) is issued with it. Approved members collect a
+printable certificate from the site, and can download a
+standalone copy.
 
 LAYOUT AND THEMES
 -----------------
@@ -84,17 +105,31 @@ LOGO
 
 COUNTING RULES (club rules, as built in)
 ----------------------------------------
-- Modes: CW, SSB, AM, Digital. Both sides must be QRP and
-  have an FP number for a QSO to count.
-- A state counts when there is a logged QSO with that SPC
-  and an FP number present.
+- Modes: CW, SSB, AM, Digital. Both sides must be QRP for
+  a QSO to count.
+- A state counts when there is a logged QSO with that SPC,
+  whether or not it has an FP number. The FP number is
+  optional - it is kept on the QSO because it is what the
+  special all-FP awards are built on (see below).
 - A station with no FP number is a Javelina (the club's
   word for a station that is not a Flying Pig). A Javelina
-  QSO is logged, but it does not count toward the award, so
-  a state with only a Javelina QSO still shows as missing.
-  The log table marks Javelina QSOs, and the progress grid
-  and map show a Javelina-only state in its own colour so
-  it is plain why that state is still needed.
+  QSO is logged and it counts toward the award. It does
+  NOT count toward the Golden Pig, the special award for
+  working all 50 states with Flying Pig members only. The
+  progress line shows both counts ("50/50 states, 42 with
+  FP#"), and the log table, progress grid and map show a
+  state worked without an FP# in its own colour so it is
+  plain which states still need an FP member. Work an FP
+  member in such a state and the state upgrades - the
+  counting QSO for a state is the earliest FP QSO for it
+  when there is one, otherwise the earliest QSO.
+- Golden Pig (v4.4): when the admin approves a 50-state
+  application whose snapshot is all FP - every counting
+  QSO with an FP number - the Golden Pig certificate is
+  issued with the standard one, in the same transaction.
+  Its certificate numbers run WAS-GP-001, WAS-GP-002, ...
+  so they never collide with WAS-001. The Golden Pig
+  certificate shows two flying pigs dancing in the sky.
 - The District of Columbia counts as Maryland.
 - The Conf checkbox is recorded and shown (to the member and
   the admin) but does NOT change the count - the admin is the
@@ -130,12 +165,12 @@ DX AWARD (v3, world map v4)
   records a Country (free text, e.g. England, Japan,
   Germany) plus the usual call/date/UTC/RSTs/KHz/mode/
   name/FP#/comment/Conf. The WAS and DX logs never mix.
-- Counting: a DX QSO counts only when the other station
-  has an FP number (same as WAS - both sides QRP and FP
-  member to count). A Javelina (no FP#) is logged in the
-  DX log but does not count, and a country with only a
-  Javelina QSO does not count. The award counts DISTINCT
-  countries worked, normalised case-insensitively.
+- Counting: a DX QSO counts whether or not the other
+  station has an FP number (both sides QRP). A Javelina
+  (no FP#) is logged in the DX log and counts, but does not
+  count toward Sky Dancers, the special award for reaching
+  a DX level with FP members (see below). The award counts
+  DISTINCT countries worked, normalised case-insensitively.
 - Levels, APPROVED by the club leaders (N8IE, KB9BVN,
   W0EB) on 2026-12-04, and set as config constants in
   config.php (FPWAS_DX_LEVELS) so they can be changed in
@@ -151,27 +186,39 @@ DX AWARD (v3, world map v4)
   reason the applicant sees. The DX certificate opens
   from certificate.php?type=dx, holder and admins only.
   A DX holders list is shown in the DX tab.
+- Sky Dancers (v4.4): when the admin approves a DX
+  application and the snapshot has at least the level's
+  worth of countries worked with FP members, the Sky
+  Dancers certificate is issued with the DX certificate,
+  in the same transaction. Its certificate numbers run
+  DX-SD-001, DX-SD-002, ... so they never collide with
+  DX-001. The Sky Dancers certificate shows two flying
+  pigs dancing in the sky. Note the trigger is the level,
+  not the whole log: a member with 25 countries, 20 of
+  them with FP members, still earns Sky Dancers for the
+  Piglet level of 10.
 - DX ADIF import/export reuses the same ADIF code: import
   maps COUNTRY (or DXCC) to the Country field and FP# from
   COMMENT; export writes COUNTRY and FP# into COMMENT as
   "FP#-1234". DX import/export touch only the DX log.
 - The DX tab has its own world map (worldmap.php), coloured
   the same way as the WAS US map: worked + confirmed green,
-  worked gold, Javelina-only tan, not worked pale. The map
-  is VectorAtlas (github.com/melenaos/Menelabs.VectorAtlas),
-  generated from Natural Earth public-domain data and
-  released under CC BY 4.0 with attribution to Menelabs -
-  one path per country, keyed by ISO 3166-1 alpha-2 code.
-  The Country a member typed is matched to the map
-  case-insensitively, tolerantly (extra spaces and common
-  names are handled: England, Scotland and Wales all map
-  to the United Kingdom shape, Asiatic and European Russia
-  both map to Russia). A country with only a Javelina QSO
-  shows tan and does not count. A few very small countries
-  are too small to draw at this scale, so they are counted
-  but not coloured on the map; Antarctica is not drawn.
-  The map colours follow the display theme, like the US
-  map, so it stays readable in all nine themes.
+  worked gold, worked without an FP# yet tan, not worked
+  pale. The map is VectorAtlas
+  (github.com/melenaos/Menelabs.VectorAtlas), generated from
+  Natural Earth public-domain data and released under CC BY
+  4.0 with attribution to Menelabs - one path per country,
+  keyed by ISO 3166-1 alpha-2 code. The Country a member
+  typed is matched to the map case-insensitively, tolerantly
+  (extra spaces and common names are handled: England,
+  Scotland and Wales all map to the United Kingdom shape,
+  Asiatic and European Russia both map to Russia). A country
+  worked only without an FP# shows tan - it counts, but not
+  toward Sky Dancers. A few very small countries are too
+  small to draw at this scale, so they are counted but not
+  coloured on the map; Antarctica is not drawn. The map
+  colours follow the display theme, like the US map, so it
+  stays readable in all nine themes.
 
 ROSTER SOURCE (v3)
 ------------------
@@ -220,6 +267,20 @@ ACCOUNTS AND PASSWORDS (v2, self-contained)
   password, stores only its password_hash() in the users
   table, and emails the plain password to the address given.
   The password is never displayed on screen.
+- Javelina accounts (v4.4): a non-member can hold an
+  awards account too. Leave the FP# field blank on "Need
+  a password?" and the system creates a Javelina account
+  (stored with FP number 0) - no roster check, but the
+  callsign must NOT be on the roster: a roster callsign
+  belongs to a member, who must register with their FP
+  number instead, and a Silent Key callsign is refused.
+  A Javelina account logs QSOs and earns the standard
+  WAS/DX awards exactly like a member account (the member
+  line shows a "Javelina" badge instead of an FP#). It
+  cannot earn the special all-FP awards (Golden Pig, Sky
+  Dancers), which need FP members. "Forgot your password"
+  works the same way - leave FP# blank for a Javelina
+  account.
 - Login is callsign + password. "Forgot your password" asks
   for the same callsign, FP number and email; if they match
   the account, a fresh random password is emailed and the
@@ -261,9 +322,15 @@ SINGLE SIGN-ON WITH THE CHAT
   and you are logged in on both; log out of either one and
   you are logged out of both.
 - A Javelina (a chat member with no FP number) is recognised
-  by the chat only. The awards page treats a Javelina as
-  not logged in - it never creates an awards account for
-  them, and they cannot use the logbook.
+  by the chat only, and has no awards account - the awards
+  page treats a chat Javelina as not logged in, and clears
+  any awards login left over from an earlier FP login. The
+  one exception (v4.4): a Javelina AWARDS account (created
+  on the awards page with no FP#) is a real awards identity,
+  so it stays logged in on the awards page even when the
+  shared key says Javelina, and the chat treats it as a
+  Javelina there. A chat Javelina with a different callsign
+  still clears an FP member's awards login, as before.
 - The shared session only works while both apps run on the
   same host (the cookie is for the whole site). If the chat
   is installed on its own (its own chat.sqlite, standalone
@@ -272,14 +339,17 @@ SINGLE SIGN-ON WITH THE CHAT
 SUMMARY AND MAP
 ---------------
 - The logbook page shows a summary: states worked, of those
-  confirmed, and still needed (listed by code), plus the
-  earliest QSO behind each worked state.
+  with an FP#, of those confirmed, and still needed (listed
+  by code), plus the earliest QSO behind each worked state.
+  When all 50 states are worked, the summary says whether
+  the member qualifies for the Golden Pig, and which states
+  still need an FP member if not.
 - Below it is a US map (real state outlines, Albers
   projection - Wikimedia Commons "Blank US Map (states
   only)", public domain CC0). Each state is coloured:
   green = worked and confirmed, gold = worked but not
-  confirmed, tan = Javelina only (a Javelina QSO is logged
-  there, but it does not count), pale = not worked yet.
+  confirmed, tan = worked without an FP# yet (it counts,
+  but not toward the Golden Pig), pale = not worked yet.
   Hover a state for its name and the QSO behind it. The
   District of Columbia is shown as a small circle near
   Maryland, coloured the same as Maryland, because DC
@@ -310,9 +380,10 @@ ADIF IMPORT
 - FP# is not a standard ADIF field. It is looked for in the
   COMMENT as "FP#1234", "FP 1234", "FP#-1234" or "FP# -1234"
   (or an APP_FP_NUMBER field when present). Otherwise the
-  record is imported as a Javelina (no FP number - logged,
-  does not count), and the import summary lists it with an
-  Edit link so the member can add the FP# after. The FP
+  record is imported without an FP number - it is logged
+  and it counts, but not toward the Golden Pig (WAS) or
+  Sky Dancers (DX) - and the import summary lists it with
+  an Edit link so the member can add the FP# after. The FP
   number is stored negative (see "FP NUMBERS ARE ALWAYS
   NEGATIVE" above).
 - A missing RST defaults to 599 and is noted in the comment.
@@ -328,9 +399,11 @@ ADIF IMPORT
   FP# - and earns a full 50/50 WAS award. Import it, test
   the apply/approve/certificate flow, then clear it with
   the "Delete all QSOs" button in the Logbook sub-tab.
+  Because all 50 test QSOs have FP numbers, the test
+  import also qualifies for the Golden Pig.
 - After import the page shows: imported N, duplicates
   skipped M, invalid K with reasons, and L records imported
-  as Javelina, each with an Edit link.
+  without an FP number, each with an Edit link.
 
 ADIF EXPORT
 -----------
@@ -369,8 +442,8 @@ FILES
 -----
   index.php      member login + logbook + progress/map + apply + ADIF import/export
   admin.php      admin login + WAS & DX applications (pending/approved/rejected) + holders - one page for both awards
-  certificate.php printable certificate (holder/admin only)
-  config.php     settings: DB path, admin list, cert prefix, mail, admin emails
+  certificate.php printable certificate (holder/admin only) - WAS, DX and the special awards (Golden Pig, Sky Dancers, ?type=special)
+  config.php     settings: DB path, admin list, cert prefixes (WAS-, DX-, WAS-GP-, DX-SD-), mail, admin emails
   db.php         PDO/SQLite setup (WAL mode), schema, rules, admin notification
   auth.php       account auth: request/forgot password, login
   mail.php       mail helper (mail() or mail log) + random passwords
@@ -445,6 +518,31 @@ INSTALL
 
 7. Visit https://fpqrp.org/was/ and request a password
    with your callsign, FP number and email. Oink.
+
+UPGRADING FROM V4.3
+-------------------
+- Replace the v4.3 files with the v4.4 files (keep your
+  was.sqlite database - do not delete it). No database
+  change is needed: the new special_awards table is
+  created automatically the first time any page loads
+  (CREATE TABLE IF NOT EXISTS in db.php), and existing
+  users, QSOs and applications are left alone - a Javelina
+  QSO logged before v4.4 now counts, so some members'
+  progress will go up on the first load after the upgrade.
+  Applications submitted before v4.4 have snapshots
+  without an FP number on each entry; the admin page still
+  works out Golden Pig / Sky Dancers eligibility for those
+  from the live log (best effort).
+- The FP# field is now optional on "Need a password?" and
+  "Forgot your password?", and a QSO counts with or without
+  an FP number. The progress line shows the FP count as
+  well ("50/50 states, 42 with FP#"), the admin page shows
+  special-award eligibility on each pending application,
+  and approving an all-FP application issues the Golden
+  Pig or Sky Dancers certificate with the standard one.
+- A non-member can now request an awards account (Javelina
+  account, FP# left blank). A roster callsign cannot
+  register as a Javelina - it must use its FP number.
 
 UPGRADING FROM V3
 -----------------
@@ -521,13 +619,19 @@ HOW IT WORKS / NOTES
   is confirmed, and the admin sees the Conf status for every
   state in the application.
 - Applying stores a snapshot of the 50 states (state ->
-  callsign/date/mode/conf) so the admin reviews exactly what
-  was submitted, even if the member's log changes later.
-  The admins are emailed at the same time.
+  callsign/date/mode/conf/FP#) so the admin reviews exactly
+  what was submitted, even if the member's log changes
+  later. The admins are emailed at the same time. The FP#
+  in the snapshot is what decides the Golden Pig (WAS) and
+  Sky Dancers (DX) - see "COUNTING RULES" and "DX AWARD"
+  above.
 - Approving assigns the next sequential certificate number
   (WAS-001, WAS-002, ...) and records the approving admin
-  and date. Rejecting needs a reason, which the applicant
-  sees on their log page; they can fix the log and re-apply.
+  and date. When the snapshot is all FP, the Golden Pig
+  (WAS-GP-001, ...) or Sky Dancers (DX-SD-001, ...)
+  certificate is issued in the same transaction. Rejecting
+  needs a reason, which the applicant sees on their log
+  page; they can fix the log and re-apply.
 - Certificates: only the award holder (logged in as that
   callsign) and admins can open one. Anyone else gets a
   plain "not found". The certificate page has a Print button
