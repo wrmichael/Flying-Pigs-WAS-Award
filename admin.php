@@ -47,7 +47,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($app['status'] !== 'pending') {
                 throw new RuntimeException('That application is no longer pending (status: ' . $app['status'] . ').');
             }
-            $cert = fpwas_next_cert_number($pdo);
+            $cert = ((int)$app['year'] > 0)
+                ? fpwas_year_next_cert_number($pdo, (int)$app['year'])
+                : fpwas_next_cert_number($pdo);
             $stmt = $pdo->prepare(
                 "UPDATE applications SET status = 'approved', cert_number = :cert,
                  approved_by = :by, approved_at = :t WHERE id = :id"
@@ -56,12 +58,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Special award (v4.4): all 50 counting QSOs with
             // an FP number earns the Golden Pig as well, in
             // the same transaction - the two certificates are
-            // issued together or not at all.
+            // issued together or not at all. For a yearly
+            // application (v4.7.0) the yearly Golden Pig
+            // (WAS-GP-2026-001, ...) is issued instead.
             $gpCert = '';
             $snap = json_decode($app['snapshot'], true);
             if (!is_array($snap)) { $snap = array(); }
             if (fpwas_snapshot_all_fp($pdo, $snap, 'was')) {
-                $gpCert = fpwas_issue_special_award($pdo, 'golden_pig', 'was', (int)$app['id'], $app, 0, '', $admin, time());
+                $gpCert = fpwas_issue_special_award($pdo, 'golden_pig', 'was', (int)$app['id'], $app, 0, '', $admin, time(), (int)$app['year']);
             }
             $pdo->commit();
             $notice = 'Approved ' . $app['applicant_call'] . ' - certificate ' . $cert . ' issued.';
@@ -113,7 +117,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($app['status'] !== 'pending') {
                 throw new RuntimeException('That DX application is no longer pending (status: ' . $app['status'] . ').');
             }
-            $cert = fpwas_dx_next_cert_number($pdo);
+            $cert = ((int)$app['year'] > 0)
+                ? fpwas_dx_year_next_cert_number($pdo, (int)$app['year'])
+                : fpwas_dx_next_cert_number($pdo);
             $stmt = $pdo->prepare(
                 "UPDATE dx_applications SET status = 'approved', cert_number = :cert,
                  approved_by = :by, approved_at = :t WHERE id = :id"
@@ -121,12 +127,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt->execute(array(':cert' => $cert, ':by' => $admin, ':t' => time(), ':id' => $id));
             // Special award (v4.4): the level's worth of
             // countries worked with FP members earns Sky
-            // Dancers as well, in the same transaction.
+            // Dancers as well, in the same transaction. For
+            // a yearly application (v4.7.0) the yearly Sky
+            // Dancers (DX-SD-2026-001, ...) is issued instead.
             $sdCert = '';
             $snap = json_decode($app['snapshot'], true);
             if (!is_array($snap)) { $snap = array(); }
             if (fpwas_snapshot_fp_count($pdo, $snap, 'dx') >= (int)$app['level']) {
-                $sdCert = fpwas_issue_special_award($pdo, 'sky_dancers', 'dx', (int)$app['id'], $app, (int)$app['level'], $app['level_name'], $admin, time());
+                $sdCert = fpwas_issue_special_award($pdo, 'sky_dancers', 'dx', (int)$app['id'], $app, (int)$app['level'], $app['level_name'], $admin, time(), (int)$app['year']);
             }
             $pdo->commit();
             $notice = 'Approved DX ' . $app['level_name'] . ' for ' . $app['applicant_call'] . ' - certificate ' . $cert . ' issued.';
@@ -181,6 +189,10 @@ $dxApproved = array();
 $dxRejected = array();
 $gpApproved = array();
 $sdApproved = array();
+$yearGpApproved = array();
+$yearSdApproved = array();
+$conusApproved = array();
+$yearConusApproved = array();
 if ($isAdmin) {
     $pending = $pdo->query("SELECT * FROM applications WHERE status = 'pending' ORDER BY applied_at ASC")->fetchAll();
     $approved = $pdo->query("SELECT * FROM applications WHERE status = 'approved' ORDER BY cert_number ASC")->fetchAll();
@@ -190,6 +202,13 @@ if ($isAdmin) {
     $dxRejected = $pdo->query("SELECT * FROM dx_applications WHERE status = 'rejected' ORDER BY rejected_at DESC LIMIT 20")->fetchAll();
     $gpApproved = fpwas_special_awards($pdo, 'golden_pig');
     $sdApproved = fpwas_special_awards($pdo, 'sky_dancers');
+    // Yearly special awards (v4.7.0): every year, newest first.
+    $yearGpApproved = $pdo->query("SELECT * FROM special_awards WHERE award_type = 'golden_pig' AND year > 0 ORDER BY year DESC, cert_number ASC")->fetchAll();
+    $yearSdApproved = $pdo->query("SELECT * FROM special_awards WHERE award_type = 'sky_dancers' AND year > 0 ORDER BY year DESC, cert_number ASC")->fetchAll();
+    // CONUS awards (v4.7.0): auto-issued at 48/48, so the
+    // admin page only lists them - no approval step.
+    $conusApproved = $pdo->query("SELECT * FROM conus_awards WHERE year = 0 ORDER BY cert_number ASC")->fetchAll();
+    $yearConusApproved = $pdo->query("SELECT * FROM conus_awards WHERE year > 0 ORDER BY year DESC, cert_number ASC")->fetchAll();
 }
 ?>
 <!DOCTYPE html>
@@ -249,11 +268,11 @@ if ($isAdmin) {
     <?php $appFpCount = fpwas_snapshot_fp_count($pdo, $snap, 'was'); ?>
     <?php $appAllFp = fpwas_snapshot_all_fp($pdo, $snap, 'was'); ?>
     <div class="app">
-      <h4><?php echo fpwas_esc($app['applicant_call']); ?> &mdash; <?php echo fpwas_esc($app['applicant_name']); ?><?php echo (int)$app['applicant_fpn'] !== 0 ? ', FP# ' . fpwas_esc(fpwas_fmt_fp($app['applicant_fpn'])) : ' (Javelina)'; ?> &mdash; applied <?php echo date('Y-m-d H:i', (int)$app['applied_at']); ?> UTC</h4>
+      <h4><?php echo fpwas_esc($app['applicant_call']); ?> &mdash; <?php echo fpwas_esc($app['applicant_name']); ?><?php echo (int)$app['applicant_fpn'] !== 0 ? ', FP# ' . fpwas_esc(fpwas_fmt_fp($app['applicant_fpn'])) : ' (Javelina)'; ?><?php echo (int)$app['year'] > 0 ? ' &mdash; WAS-' . (int)$app['year'] : ''; ?> &mdash; applied <?php echo date('Y-m-d H:i', (int)$app['applied_at']); ?> UTC</h4>
       <?php if ($appAllFp): ?>
-        <p><strong>&#9733; Qualifies for the Golden Pig</strong> &mdash; all 50 counting QSOs are with FP members. Approving issues the Golden Pig certificate with the WAS certificate.</p>
+        <p><strong>&#9733; Qualifies for the Golden Pig<?php echo (int)$app['year'] > 0 ? ' ' . (int)$app['year'] : ''; ?></strong> &mdash; all 50 counting QSOs are with FP members. Approving issues the Golden Pig<?php echo (int)$app['year'] > 0 ? ' ' . (int)$app['year'] : ''; ?> certificate with the WAS<?php echo (int)$app['year'] > 0 ? '-' . (int)$app['year'] : ''; ?> certificate.</p>
       <?php else: ?>
-        <p class="fine">Does not qualify for the Golden Pig: <?php echo (int)$appFpCount; ?> of the 50 counting QSOs are with FP members.</p>
+        <p class="fine">Does not qualify for the Golden Pig<?php echo (int)$app['year'] > 0 ? ' ' . (int)$app['year'] : ''; ?>: <?php echo (int)$appFpCount; ?> of the 50 counting QSOs are with FP members.</p>
       <?php endif; ?>
       <table class="log">
         <tr><th>State</th><th>Call</th><th>Date</th><th>UTC</th><th>Mode</th><th>Conf</th><th>FP#</th></tr>
@@ -288,10 +307,10 @@ if ($isAdmin) {
           <?php endforeach; ?>
         </ul>
       <?php endif; ?>
-      <form method="post" action="admin.php" class="inline-form" onsubmit="return confirm('Approve this application and issue the next certificate number?<?php echo $appAllFp ? ' The Golden Pig is issued with it (all 50 states with FP members).' : ''; ?>');">
+      <form method="post" action="admin.php" class="inline-form" onsubmit="return confirm('Approve this application and issue the next certificate number?<?php echo $appAllFp ? ' The Golden Pig' . ((int)$app['year'] > 0 ? ' ' . (int)$app['year'] : '') . ' is issued with it (all 50 states with FP members).' : ''; ?>');">
         <input type="hidden" name="action" value="approve">
         <input type="hidden" name="id" value="<?php echo (int)$app['id']; ?>">
-        <button type="submit" class="btn">Approve &amp; issue certificate<?php echo $appAllFp ? ' + Golden Pig' : ''; ?></button>
+        <button type="submit" class="btn">Approve &amp; issue certificate<?php echo $appAllFp ? ' + Golden Pig' . ((int)$app['year'] > 0 ? ' ' . (int)$app['year'] : '') : ''; ?></button>
       </form>
       <form method="post" action="admin.php" class="inline-form">
         <input type="hidden" name="action" value="reject">
@@ -317,7 +336,7 @@ if ($isAdmin) {
         <td><?php echo (int)$a['applicant_fpn'] !== 0 ? fpwas_esc(fpwas_fmt_fp($a['applicant_fpn'])) : '<span class="jav">Javelina</span>'; ?></td>
         <td><?php echo fpwas_esc($a['approved_by']); ?></td>
         <td><?php echo $a['approved_at'] ? date('Y-m-d', (int)$a['approved_at']) : ''; ?></td>
-        <td><a href="certificate.php?id=<?php echo (int)$a['id']; ?>">View certificate</a></td>
+        <td><a href="certificate.php?id=<?php echo (int)$a['id']; ?><?php echo (int)$a['year'] > 0 ? '&amp;type=yearly' : ''; ?>">View certificate</a></td>
       </tr>
       <?php endforeach; ?>
     </table>
@@ -331,6 +350,27 @@ if ($isAdmin) {
     <table class="holders">
       <tr><th>Certificate</th><th>Callsign</th><th>Name</th><th>FP#</th><th>Approved by</th><th>Date issued</th><th></th></tr>
       <?php foreach ($gpApproved as $a): ?>
+      <tr>
+        <td><?php echo fpwas_esc($a['cert_number']); ?></td>
+        <td><?php echo fpwas_esc($a['applicant_call']); ?></td>
+        <td><?php echo fpwas_esc($a['applicant_name']); ?></td>
+        <td><?php echo (int)$a['applicant_fpn'] !== 0 ? fpwas_esc(fpwas_fmt_fp($a['applicant_fpn'])) : '<span class="jav">Javelina</span>'; ?></td>
+        <td><?php echo fpwas_esc($a['approved_by']); ?></td>
+        <td><?php echo $a['approved_at'] ? date('Y-m-d', (int)$a['approved_at']) : ''; ?></td>
+        <td><a href="certificate.php?type=special&amp;id=<?php echo (int)$a['id']; ?>">View certificate</a></td>
+      </tr>
+      <?php endforeach; ?>
+    </table>
+  <?php endif; ?>
+
+  <h3>Yearly Golden Pig awards (<?php echo count($yearGpApproved); ?>)</h3>
+  <p class="fine">Issued with a yearly Worked All States certificate when all 50 counting QSOs in that year are with FP members. Certificate numbers run WAS-GP-2026-001, WAS-GP-2026-002, &hellip; (one series per year).</p>
+  <?php if (empty($yearGpApproved)): ?>
+    <p>No yearly Golden Pig certificates issued yet.</p>
+  <?php else: ?>
+    <table class="holders">
+      <tr><th>Certificate</th><th>Callsign</th><th>Name</th><th>FP#</th><th>Approved by</th><th>Date issued</th><th></th></tr>
+      <?php foreach ($yearGpApproved as $a): ?>
       <tr>
         <td><?php echo fpwas_esc($a['cert_number']); ?></td>
         <td><?php echo fpwas_esc($a['applicant_call']); ?></td>
@@ -374,11 +414,11 @@ if ($isAdmin) {
     <?php $appDxFpCount = fpwas_snapshot_fp_count($pdo, $snap, 'dx'); ?>
     <?php $appSd = ($appDxFpCount >= (int)$app['level']); ?>
     <div class="app">
-      <h4><?php echo fpwas_esc($app['applicant_call']); ?> &mdash; <?php echo fpwas_esc($app['applicant_name']); ?><?php echo (int)$app['applicant_fpn'] !== 0 ? ', FP# ' . fpwas_esc(fpwas_fmt_fp($app['applicant_fpn'])) : ' (Javelina)'; ?> &mdash; <?php echo fpwas_esc($app['level_name']); ?> (<?php echo (int)$app['level']; ?> countries) &mdash; applied <?php echo date('Y-m-d H:i', (int)$app['applied_at']); ?> UTC</h4>
+      <h4><?php echo fpwas_esc($app['applicant_call']); ?> &mdash; <?php echo fpwas_esc($app['applicant_name']); ?><?php echo (int)$app['applicant_fpn'] !== 0 ? ', FP# ' . fpwas_esc(fpwas_fmt_fp($app['applicant_fpn'])) : ' (Javelina)'; ?><?php echo (int)$app['year'] > 0 ? ' &mdash; DX-' . (int)$app['year'] : ''; ?> &mdash; <?php echo fpwas_esc($app['level_name']); ?> (<?php echo (int)$app['level']; ?> countries) &mdash; applied <?php echo date('Y-m-d H:i', (int)$app['applied_at']); ?> UTC</h4>
       <?php if ($appSd): ?>
-        <p><strong>&#9733; Qualifies for Sky Dancers</strong> &mdash; <?php echo (int)$appDxFpCount; ?> of the <?php echo count($snap); ?> countries in the snapshot are with FP members, more than the <?php echo (int)$app['level']; ?> needed for <?php echo fpwas_esc($app['level_name']); ?>. Approving issues the Sky Dancers certificate with the DX certificate.</p>
+        <p><strong>&#9733; Qualifies for Sky Dancers<?php echo (int)$app['year'] > 0 ? ' ' . (int)$app['year'] : ''; ?></strong> &mdash; <?php echo (int)$appDxFpCount; ?> of the <?php echo count($snap); ?> countries in the snapshot are with FP members, more than the <?php echo (int)$app['level']; ?> needed for <?php echo fpwas_esc($app['level_name']); ?>. Approving issues the Sky Dancers<?php echo (int)$app['year'] > 0 ? ' ' . (int)$app['year'] : ''; ?> certificate with the DX certificate.</p>
       <?php else: ?>
-        <p class="fine">Does not qualify for Sky Dancers: <?php echo (int)$appDxFpCount; ?> of the <?php echo count($snap); ?> countries in the snapshot are with FP members; <?php echo (int)$app['level']; ?> are needed for <?php echo fpwas_esc($app['level_name']); ?>.</p>
+        <p class="fine">Does not qualify for Sky Dancers<?php echo (int)$app['year'] > 0 ? ' ' . (int)$app['year'] : ''; ?>: <?php echo (int)$appDxFpCount; ?> of the <?php echo count($snap); ?> countries in the snapshot are with FP members; <?php echo (int)$app['level']; ?> are needed for <?php echo fpwas_esc($app['level_name']); ?>.</p>
       <?php endif; ?>
       <table class="log">
         <tr><th>Country</th><th>Call</th><th>Date</th><th>UTC</th><th>Mode</th><th>Conf</th><th>FP#</th></tr>
@@ -412,10 +452,10 @@ if ($isAdmin) {
           <?php endforeach; ?>
         </ul>
       <?php endif; ?>
-      <form method="post" action="admin.php" class="inline-form" onsubmit="return confirm('Approve this DX application and issue the next DX certificate number?<?php echo $appSd ? ' Sky Dancers is issued with it.' : ''; ?>');">
+      <form method="post" action="admin.php" class="inline-form" onsubmit="return confirm('Approve this DX application and issue the next DX certificate number?<?php echo $appSd ? ' Sky Dancers' . ((int)$app['year'] > 0 ? ' ' . (int)$app['year'] : '') . ' is issued with it.' : ''; ?>');">
         <input type="hidden" name="action" value="dx_approve">
         <input type="hidden" name="id" value="<?php echo (int)$app['id']; ?>">
-        <button type="submit" class="btn">Approve &amp; issue DX certificate<?php echo $appSd ? ' + Sky Dancers' : ''; ?></button>
+        <button type="submit" class="btn">Approve &amp; issue DX certificate<?php echo $appSd ? ' + Sky Dancers' . ((int)$app['year'] > 0 ? ' ' . (int)$app['year'] : '') : ''; ?></button>
       </form>
       <form method="post" action="admin.php" class="inline-form">
         <input type="hidden" name="action" value="dx_reject">
@@ -465,6 +505,68 @@ if ($isAdmin) {
         <td><?php echo fpwas_esc($a['approved_by']); ?></td>
         <td><?php echo $a['approved_at'] ? date('Y-m-d', (int)$a['approved_at']) : ''; ?></td>
         <td><a href="certificate.php?type=special&amp;id=<?php echo (int)$a['id']; ?>">View certificate</a></td>
+      </tr>
+      <?php endforeach; ?>
+    </table>
+  <?php endif; ?>
+
+  <h3>Yearly Sky Dancers awards (<?php echo count($yearSdApproved); ?>)</h3>
+  <p class="fine">Issued with a yearly DX certificate when the level's worth of countries in that year were worked with FP members. Certificate numbers run DX-SD-2026-001, DX-SD-2026-002, &hellip; (one series per year).</p>
+  <?php if (empty($yearSdApproved)): ?>
+    <p>No yearly Sky Dancers certificates issued yet.</p>
+  <?php else: ?>
+    <table class="holders">
+      <tr><th>Certificate</th><th>Level</th><th>Callsign</th><th>Name</th><th>FP#</th><th>Approved by</th><th>Date issued</th><th></th></tr>
+      <?php foreach ($yearSdApproved as $a): ?>
+      <tr>
+        <td><?php echo fpwas_esc($a['cert_number']); ?></td>
+        <td><?php echo fpwas_esc($a['level_name']); ?> (<?php echo (int)$a['level']; ?>)</td>
+        <td><?php echo fpwas_esc($a['applicant_call']); ?></td>
+        <td><?php echo fpwas_esc($a['applicant_name']); ?></td>
+        <td><?php echo (int)$a['applicant_fpn'] !== 0 ? fpwas_esc(fpwas_fmt_fp($a['applicant_fpn'])) : '<span class="jav">Javelina</span>'; ?></td>
+        <td><?php echo fpwas_esc($a['approved_by']); ?></td>
+        <td><?php echo $a['approved_at'] ? date('Y-m-d', (int)$a['approved_at']) : ''; ?></td>
+        <td><a href="certificate.php?type=special&amp;id=<?php echo (int)$a['id']; ?>">View certificate</a></td>
+      </tr>
+      <?php endforeach; ?>
+    </table>
+  <?php endif; ?>
+
+  <h3>Worked All CONUS awards (<?php echo count($conusApproved); ?>)</h3>
+  <p class="fine">CONUS is the 48 contiguous states (Alaska and Hawaii excluded). It is issued automatically at 48/48 &mdash; no application, no admin step &mdash; as the milestone on the way to the full 50. Certificate numbers run WAS-CONUS-001, WAS-CONUS-002, &hellip; The certificate shows a winged pig dressed as Uncle Sam.</p>
+  <?php if (empty($conusApproved)): ?>
+    <p>No CONUS certificates issued yet.</p>
+  <?php else: ?>
+    <table class="holders">
+      <tr><th>Certificate</th><th>Callsign</th><th>Name</th><th>FP#</th><th>Date issued</th><th></th></tr>
+      <?php foreach ($conusApproved as $a): ?>
+      <tr>
+        <td><?php echo fpwas_esc($a['cert_number']); ?></td>
+        <td><?php echo fpwas_esc($a['applicant_call']); ?></td>
+        <td><?php echo fpwas_esc($a['applicant_name']); ?></td>
+        <td><?php echo (int)$a['applicant_fpn'] !== 0 ? fpwas_esc(fpwas_fmt_fp($a['applicant_fpn'])) : '<span class="jav">Javelina</span>'; ?></td>
+        <td><?php echo $a['awarded_at'] ? date('Y-m-d', (int)$a['awarded_at']) : ''; ?></td>
+        <td><a href="certificate.php?type=conus&amp;id=<?php echo (int)$a['id']; ?>">View certificate</a></td>
+      </tr>
+      <?php endforeach; ?>
+    </table>
+  <?php endif; ?>
+
+  <h3>Yearly CONUS awards (<?php echo count($yearConusApproved); ?>)</h3>
+  <p class="fine">All 48 contiguous states worked in one calendar year, issued automatically at 48/48. Certificate numbers run WAS-CONUS-2026-001, WAS-CONUS-2026-002, &hellip; (one series per year).</p>
+  <?php if (empty($yearConusApproved)): ?>
+    <p>No yearly CONUS certificates issued yet.</p>
+  <?php else: ?>
+    <table class="holders">
+      <tr><th>Certificate</th><th>Callsign</th><th>Name</th><th>FP#</th><th>Date issued</th><th></th></tr>
+      <?php foreach ($yearConusApproved as $a): ?>
+      <tr>
+        <td><?php echo fpwas_esc($a['cert_number']); ?></td>
+        <td><?php echo fpwas_esc($a['applicant_call']); ?></td>
+        <td><?php echo fpwas_esc($a['applicant_name']); ?></td>
+        <td><?php echo (int)$a['applicant_fpn'] !== 0 ? fpwas_esc(fpwas_fmt_fp($a['applicant_fpn'])) : '<span class="jav">Javelina</span>'; ?></td>
+        <td><?php echo $a['awarded_at'] ? date('Y-m-d', (int)$a['awarded_at']) : ''; ?></td>
+        <td><a href="certificate.php?type=conus&amp;id=<?php echo (int)$a['id']; ?>">View certificate</a></td>
       </tr>
       <?php endforeach; ?>
     </table>

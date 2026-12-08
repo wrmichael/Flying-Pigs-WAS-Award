@@ -2,6 +2,21 @@
 // ============================================================
 // Flying Pigs Worked All States (WAS) Award - configuration
 // Edit the values in this file to suit your hosting.
+// Version 4.7.0: only QSOs dated 2026-12-08 (the award's
+// launch) or later count toward the standard WAS/DX awards
+// (and the Golden Pig / Sky Dancers, which derive from the
+// same counting QSOs) - older QSOs stay in the logbook but
+// do not count (FPWAS_COUNT_FROM below); plus yearly awards
+// WAS-{year} and DX-{year}, worked with QSOs dated within
+// one calendar year and with no cutoff applied, with yearly
+// Golden Pig (WAS-GP-{year}-NNN) and yearly Sky Dancers
+// (DX-SD-{year}-NNN); plus one-click Download PDF / PNG
+// buttons on every certificate page (html2canvas + jsPDF
+// from jsDelivr, lazy-loaded, with a Print fallback); plus
+// a Worked All CONUS mini award (the 48 contiguous states,
+// auto-issued at 48/48 - standard with the cutoff, yearly
+// with no cutoff), whose certificate shows a winged pig
+// dressed as Uncle Sam.
 // Version 4.6.1: digital-mode RST fix (FT8/FT4/PSK/... report
 // signal strength in dB, e.g. -07, not as an RST - those are
 // now accepted and stored as 599, so digital QSOs count),
@@ -97,6 +112,27 @@ define('FPWAS_CERT_PREFIX', 'WAS-');
 define('FPWAS_GP_CERT_PREFIX', 'WAS-GP-');
 define('FPWAS_SD_CERT_PREFIX', 'DX-SD-');
 
+// Prefix for the Worked All CONUS mini award (v4.7.0):
+// the 48 contiguous states, auto-issued at 48/48.
+// WAS-CONUS-001, WAS-CONUS-002, ... (standard, cutoff);
+// WAS-CONUS-2026-001, ... (yearly, no cutoff).
+define('FPWAS_CONUS_CERT_PREFIX', 'WAS-CONUS-');
+
+// --- Counting cutoff (v4.7.0) --------------------------------
+// The award program launched on 2026-12-08. Only QSOs dated
+// that day or later count toward the standard WAS and DX
+// awards (and the Golden Pig / Sky Dancers, which derive
+// from the same counting QSOs). A QSO dated before this
+// date stays in the logbook but does not count: it does not
+// light up a state/country on the map, does not count
+// toward 50/50 or a DX level, and cannot be in an
+// application snapshot. A QSO with no usable date does not
+// count either. The yearly WAS award (WAS-{year}) does NOT
+// use this cutoff: it counts QSOs dated within its calendar
+// year, whatever their date. Change this one constant to
+// move the launch date; every counting function reads it.
+define('FPWAS_COUNT_FROM', '2026-12-08');
+
 // --- DX Award (v3) ------------------------------------------
 // APPROVED by the club leaders (N8IE, KB9BVN, W0EB) on
 // 2026-12-04. DX means a station OUTSIDE the US and Canada
@@ -148,7 +184,7 @@ if (!defined('FPWAS_QRZ_PASSWORD')) { define('FPWAS_QRZ_PASSWORD', ''); }
 if (!defined('FPWAS_QRZ_API_KEY')) { define('FPWAS_QRZ_API_KEY', ''); }
 if (!defined('FPWAS_QRZ_CACHE_DAYS')) { define('FPWAS_QRZ_CACHE_DAYS', 180); }
 if (!defined('FPWAS_QRZ_TIMEOUT')) { define('FPWAS_QRZ_TIMEOUT', 10); }
-if (!defined('FPWAS_QRZ_AGENT')) { define('FPWAS_QRZ_AGENT', 'FlyingPigsWAS/4.6.1'); }
+if (!defined('FPWAS_QRZ_AGENT')) { define('FPWAS_QRZ_AGENT', 'FlyingPigsWAS/4.7.0'); }
 
 // --- Mail -----------------------------------------------------
 // "From" address for the emails this system sends (account

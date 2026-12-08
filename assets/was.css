@@ -294,6 +294,9 @@ table.log input, table.log select { padding: 4px; font-size: 14px; max-width: 10
 }
 .app h4 { margin: 0 0 8px; }
 .summary-line { font-size: 17px; }
+/* CONUS badge (v4.7.0): the Uncle Sam pig, small, next to
+   the CONUS progress line. */
+.conus-badge-svg { width: 36px; height: auto; vertical-align: middle; }
 .map-wrap { margin: 10px 0 4px; }
 .usmap { width: 100%; height: auto; display: block; background: var(--map-bg); border: 1px solid var(--line); border-radius: 8px; }
 .worldmap { width: 100%; height: auto; display: block; background: var(--map-bg); border: 1px solid var(--line); border-radius: 8px; }

@@ -1,7 +1,32 @@
 FLYING PIGS WORKED ALL STATES (WAS) AWARD - PHP + SQLite
-Version 4.6.1
+Version 4.7.0
 Club station W8PIG - Flying Pigs International QRP Club
 ========================================================
+
+v4.7.0: only QSOs dated 8 December 2026 or later count
+toward the standard Worked All States and DX awards (and
+the Golden Pig / Sky Dancers, which derive from the same
+counting QSOs) - the award program launched on that date,
+so older QSOs stay in the logbook but do not count. Plus
+yearly awards: WAS-2026, WAS-2027, ... (all 50 states with
+QSOs dated within one calendar year), the yearly DX Award
+(DX-2026, ... - a DX level in one calendar year), the
+yearly Golden Pig (WAS-GP-2026-001, ... - all 50 states in
+a year with FP members only) and the yearly Sky Dancers
+(DX-SD-2026-001, ... - a DX level in a year with FP
+members). Yearly awards count only QSOs from their year,
+and the 8 December 2026 cutoff does not apply to them. One
+QSO can count toward several awards at once. Plus a Worked
+All CONUS mini award: work all 48 contiguous states
+(Alaska and Hawaii excluded - the hardest to work on QRP),
+issued automatically at 48/48 with no application,
+standard (cutoff) and yearly (WAS-CONUS-2026, ...); the
+certificate shows a winged pig dressed as Uncle Sam.
+Every certificate page now has one-click Download PDF and
+Download PNG buttons (the certificate is rendered in the
+browser with html2canvas and jsPDF; if the libraries
+cannot be reached, the page still offers Print -> Save as
+PDF).
 
 v4.6.1: digital modes (FT8, FT4, PSK, JS8, RTTY and all other
 digital modes) now count. They report signal strength in dB
@@ -112,7 +137,9 @@ reject with a reason. If all 50 counting QSOs were with FP
 members, the Golden Pig certificate (WAS-GP-001, WAS-GP-002,
 ...) is issued with it. Approved members collect a
 printable certificate from the site, and can download a
-standalone copy.
+standalone copy - or a PDF or PNG of the certificate, with
+the one-click Download PDF / Download PNG buttons on the
+certificate page.
 
 LAYOUT AND THEMES
 -----------------
@@ -161,6 +188,36 @@ COUNTING RULES (club rules, as built in)
 ----------------------------------------
 - Modes: CW, SSB, AM, Digital. Both sides must be QRP for
   a QSO to count.
+- Counting cutoff (v4.7.0): only QSOs dated 8 December
+  2026 or later count toward the standard award - the
+  program launched on that date, and the cutoff is the
+  FPWAS_COUNT_FROM constant in config.php. Older QSOs stay
+  in the logbook but do not count: they do not light up a
+  state on the map, do not count toward 50/50, and cannot
+  be in an application snapshot. A QSO with no usable date
+  does not count either. The ADIF import summary says how
+  many imported QSOs are before the cutoff.
+- Yearly WAS (v4.7.0): WAS-2026, WAS-2027, ... - work all
+  50 states with QSOs dated within one calendar year, and
+  apply for that year's award (a year selector on the Map
+  & Summary tab). A yearly award counts only QSOs from that
+  year, and the cutoff does not apply to it. One QSO can
+  count toward several awards at once - the same contact
+  can count for the standard award and for its year's
+  award. The yearly Golden Pig goes to a member who works
+  all 50 states in a year with FP members only
+  (certificate numbers WAS-GP-2026-001, ...).
+- Worked All CONUS (v4.7.0): the 48 contiguous states
+  (Alaska and Hawaii excluded - DC counts as Maryland,
+  same as the standard WAS). It is a mini award, issued
+  automatically at 48/48 with no application and no admin
+  step - the milestone on the way to the full 50. The
+  standard CONUS counts QSOs dated 8 December 2026 or
+  later; the yearly CONUS (WAS-CONUS-2026, ...) counts QSOs
+  within one calendar year, with no cutoff. Certificate
+  numbers run WAS-CONUS-001, ... (standard) and
+  WAS-CONUS-2026-001, ... (yearly). There is no CONUS
+  Golden Pig.
 - A state counts when there is a logged QSO with that SPC,
   whether or not it has an FP number. The FP number is
   optional - it is kept on the QSO because it is what the
@@ -252,6 +309,15 @@ DX AWARD (v3, world map v4)
   not the whole log: a member with 25 countries, 20 of
   them with FP members, still earns Sky Dancers for the
   Piglet level of 10.
+- Yearly DX (v4.7.0): DX-2026, DX-2027, ... - reach a DX
+  level with DX QSOs dated within one calendar year, and
+  apply for that year's level (a year selector on the Map
+  tab). Certificate numbers run DX-2026-001, DX-2026-002,
+  ... (one series per year). The yearly Sky Dancers goes
+  to a member who reaches a DX level in a year with FP
+  members (DX-SD-2026-001, ...). The cutoff does not apply
+  to yearly DX awards, and one DX QSO can count toward
+  several awards at once.
 - DX ADIF import/export reuses the same ADIF code: import
   maps COUNTRY (or DXCC) to the Country field and FP# from
   COMMENT; export writes COUNTRY and FP# into COMMENT as
@@ -589,6 +655,46 @@ INSTALL
 7. Visit https://fpqrp.org/was/ and request a password
    with your callsign, FP number and email. Oink.
 
+UPGRADING FROM V4.6.1
+----------------------
+- Replace the v4.6.1 files with the v4.7.0 files (keep your
+  was.sqlite database - do not delete it). No manual
+  database change is needed: a year column is added to the
+  applications, dx_applications and special_awards tables
+  automatically the first time any page loads (ALTER TABLE
+  ... ADD COLUMN, in db.php). Existing users, QSOs,
+  applications and certificates are untouched.
+- Counting cutoff: only QSOs dated 8 December 2026 or
+  later count toward the standard WAS and DX awards (and
+  the Golden Pig / Sky Dancers). Older QSOs stay in the
+  logbook but do not count - they are shown muted, and the
+  import summary says how many imported QSOs are before
+  the cutoff.
+- Yearly awards: WAS-2026, WAS-2027, ... (all 50 states in
+  one calendar year), the yearly DX Award (DX-2026, ...),
+  the yearly Golden Pig (WAS-GP-2026-001, ...) and the
+  yearly Sky Dancers (DX-SD-2026-001, ...). Yearly awards
+  count only QSOs from their year, with no cutoff. One QSO
+  can count toward several awards at once.
+- Certificate downloads: every certificate page (standard
+  and yearly, WAS, DX, Golden Pig and Sky Dancers) has
+  one-click Download PDF and Download PNG buttons. The
+  certificate is rendered in the browser with html2canvas
+  and jsPDF from jsDelivr (lazy-loaded, with SRI hashes);
+  if the libraries cannot be reached, the page still
+  offers Print -> Save as PDF. The PDF is landscape
+  Letter; the filenames follow the standalone-download
+  prefixes (e.g. flying-pigs-was-2026-WAS-2026-001.pdf).
+- Worked All CONUS (mini award): the 48 contiguous states
+  (Alaska and Hawaii excluded), issued automatically at
+  48/48 - no application, no admin step. The standard CONUS
+  counts QSOs dated 8 December 2026 or later; the yearly
+  CONUS (WAS-CONUS-2026-001, ...) counts QSOs within one
+  calendar year, with no cutoff. Certificate numbers run
+  WAS-CONUS-001, ... (standard) and WAS-CONUS-2026-001,
+  ... (yearly). The certificate shows a winged pig dressed
+  as Uncle Sam. There is no CONUS Golden Pig.
+
 UPGRADING FROM V4.6
 -------------------
 - Replace the v4.6 files with the v4.6.1 files (keep your
@@ -766,7 +872,11 @@ HOW IT WORKS / NOTES
   callsign) and admins can open one. Anyone else gets a
   plain "not found". The certificate page has a Print button
   (print CSS included) and a Download button that saves a
-  standalone HTML copy of the certificate.
+  standalone HTML copy of the certificate, plus one-click
+  Download PDF and Download PNG buttons (html2canvas and
+  jsPDF from jsDelivr, lazy-loaded; the PDF is landscape
+  Letter, and the filenames follow the standalone-download
+  prefixes, e.g. flying-pigs-was-2026-WAS-2026-001.pdf).
 - Database: SQLite in WAL mode with a 5-second busy timeout,
   so members logging at once do not lock each other out.
   Back it up by copying was.sqlite (plus was.sqlite-wal if

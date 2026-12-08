@@ -124,6 +124,12 @@ function fpwas_create_schema(PDO $pdo) {
     // 'fp' is the worked station's FP number on the counting
     // QSO ('' when none) - v4.4, used to decide the special
     // all-FP award. status: pending | approved | rejected
+    // year (v4.7.0): 0 for the standard all-time Worked All
+    // States award, or a calendar year (e.g. 2026) for a
+    // yearly WAS award (WAS-2026, WAS-2027, ...) - a yearly
+    // application counts only QSOs dated within that year,
+    // and its certificate number is WAS-2026-001,
+    // WAS-2026-002, ... (a separate series per year).
     $pdo->exec("CREATE TABLE IF NOT EXISTS applications (
         id             INTEGER PRIMARY KEY AUTOINCREMENT,
         applicant_call TEXT NOT NULL,
@@ -131,6 +137,7 @@ function fpwas_create_schema(PDO $pdo) {
         applicant_name TEXT NOT NULL DEFAULT '',
         applied_at     INTEGER NOT NULL,
         status         TEXT NOT NULL DEFAULT 'pending',
+        year           INTEGER NOT NULL DEFAULT 0,
         snapshot       TEXT NOT NULL DEFAULT '',
         cert_number    TEXT NOT NULL DEFAULT '',
         approved_by    TEXT NOT NULL DEFAULT '',
@@ -187,7 +194,12 @@ function fpwas_create_schema(PDO $pdo) {
     // all-FP award. level is the threshold applied for
     // (e.g. 10) and level_name its name (e.g. "Piglet").
     // status: pending | approved | rejected. cert_number is
-    // DX-001, DX-002, ...
+    // DX-001, DX-002, ... . year (v4.7.0): 0 for the
+    // standard DX award, or a calendar year (e.g. 2026) for
+    // a yearly DX award (DX-2026, ...) - a yearly DX
+    // application counts only DX QSOs dated within that
+    // year, and its certificate number is DX-2026-001,
+    // DX-2026-002, ... (a separate series per year).
     $pdo->exec("CREATE TABLE IF NOT EXISTS dx_applications (
         id             INTEGER PRIMARY KEY AUTOINCREMENT,
         applicant_call TEXT NOT NULL,
@@ -195,6 +207,7 @@ function fpwas_create_schema(PDO $pdo) {
         applicant_name TEXT NOT NULL DEFAULT '',
         applied_at     INTEGER NOT NULL,
         status         TEXT NOT NULL DEFAULT 'pending',
+        year           INTEGER NOT NULL DEFAULT 0,
         level          INTEGER NOT NULL DEFAULT 0,
         level_name     TEXT NOT NULL DEFAULT '',
         snapshot       TEXT NOT NULL DEFAULT '',
@@ -232,6 +245,11 @@ function fpwas_create_schema(PDO $pdo) {
     //     table on the next page load after the v4.4 files
     //     are uploaded - no manual migration, and existing
     //     users, QSOs and applications are untouched.
+    //   year (v4.7.0): 0 for a standard all-time special
+    //     award, or a calendar year (e.g. 2026) for a yearly
+    //     special award - the yearly Golden Pig is
+    //     WAS-GP-2026-001, ... and the yearly Sky Dancers is
+    //     DX-SD-2026-001, ... (a separate series per year).
     $pdo->exec("CREATE TABLE IF NOT EXISTS special_awards (
         id             INTEGER PRIMARY KEY AUTOINCREMENT,
         award_type     TEXT NOT NULL,
@@ -245,10 +263,36 @@ function fpwas_create_schema(PDO $pdo) {
         cert_number    TEXT NOT NULL DEFAULT '',
         approved_by    TEXT NOT NULL DEFAULT '',
         approved_at    INTEGER NOT NULL DEFAULT 0,
+        year           INTEGER NOT NULL DEFAULT 0,
         UNIQUE(base_type, base_id)
     )");
     $pdo->exec("CREATE INDEX IF NOT EXISTS idx_special_type ON special_awards(award_type)");
     $pdo->exec("CREATE INDEX IF NOT EXISTS idx_special_applicant ON special_awards(applicant_call, applicant_fpn)");
+
+    // CONUS mini award (v4.7.0): one row per member who has
+    // worked all 48 contiguous states (Alaska and Hawaii
+    // excluded), auto-issued at 48/48 - no application, no
+    // admin step. year is 0 for the standard award (QSOs
+    // on/after FPWAS_COUNT_FROM) or a calendar year for a
+    // yearly CONUS award (QSOs within that year, no cutoff).
+    // The UNIQUE keeps one CONUS award per member per year
+    // scope, so a double issue can never create two rows.
+    // Created by fpwas_create_schema() with CREATE TABLE IF
+    // NOT EXISTS, so an existing live database gains this
+    // table on the next page load after the v4.7.0 files
+    // are uploaded - no manual migration.
+    $pdo->exec("CREATE TABLE IF NOT EXISTS conus_awards (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        applicant_call TEXT NOT NULL,
+        applicant_fpn  INTEGER NOT NULL,
+        applicant_name TEXT NOT NULL DEFAULT '',
+        year           INTEGER NOT NULL DEFAULT 0,
+        cert_number    TEXT NOT NULL DEFAULT '',
+        awarded_at     INTEGER NOT NULL DEFAULT 0,
+        UNIQUE(applicant_call, applicant_fpn, year)
+    )");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_conus_year ON conus_awards(year, cert_number)");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_conus_applicant ON conus_awards(applicant_call, applicant_fpn)");
 
     // QRZ lookup cache (v4.6): one row per worked callsign, filled in
     // from the QRZ XML API. A row is used when it is younger than
@@ -326,6 +370,38 @@ function fpwas_create_schema(PDO $pdo) {
     // optional. Add the band column to both log tables when
     // it is missing and backfill it from the stored kHz.
     fpwas_migrate_band_column($pdo);
+
+    // v4.7.0: yearly WAS awards. Add a `year` column to the
+    // applications table when it is missing (0 = standard
+    // all-time award, YYYY = a yearly award). Same pattern
+    // as the band column above: no manual migration, and
+    // existing users, QSOs and applications are untouched
+    // (a standard application's year is 0 by default).
+    fpwas_migrate_year_column($pdo);
+}
+
+// v4.7.0 migration: add a `year` column to applications,
+// dx_applications and special_awards when it is missing
+// (CREATE TABLE IF NOT EXISTS above only creates the
+// column on a fresh install). 0 = a standard all-time
+// award, YYYY = a yearly award. Runs on every page load
+// through fpwas_db() but is a no-op once the columns
+// exist: each ALTER only runs when PRAGMA table_info
+// shows no year column.
+function fpwas_migrate_year_column(PDO $pdo) {
+    foreach (array('applications', 'dx_applications', 'special_awards') as $table) {
+        $cols = $pdo->query("PRAGMA table_info($table)")->fetchAll();
+        $has = false;
+        foreach ($cols as $c) {
+            if (strtolower($c['name']) === 'year') {
+                $has = true;
+                break;
+            }
+        }
+        if (!$has) {
+            $pdo->exec("ALTER TABLE $table ADD COLUMN year INTEGER NOT NULL DEFAULT 0");
+        }
+    }
 }
 
 // v4.5 migration: add a `band` column to qsos and dx_qsos
@@ -541,7 +617,39 @@ function fpwas_band_from_khz($khz) {
 // "upgrades" it toward the Golden Pig even if a Javelina
 // was worked there first. When no FP QSO exists for the
 // state, the counting QSO is the earliest QSO overall.
+// ---- Counting cutoff (v4.7.0) ----
+// Does this QSO date count toward the standard WAS/DX
+// awards? Only a usable YYYY-MM-DD date on or after
+// FPWAS_COUNT_FROM (the award's launch, 2026-12-08)
+// counts. A QSO with no usable date cannot be shown to be
+// on or after the cutoff, so it does not count either.
+// A date after today counts if it is on or after the
+// cutoff (no future-date rejection here - the add/edit
+// validators already refuse future dates).
+function fpwas_counts_from($qsoDate) {
+    $d = trim((string)$qsoDate);
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $d)) {
+        return false;
+    }
+    return $d >= FPWAS_COUNT_FROM;
+}
+
+// States worked for one member, from their WAS log. The
+// counting QSO for a state is the EARLIEST FP QSO for it
+// when there is one, otherwise the earliest QSO overall
+// (see below). v4.7.0: only QSOs dated FPWAS_COUNT_FROM
+// or later count - a QSO dated before the cutoff stays in
+// the logbook but never appears here.
 function fpwas_worked_states(PDO $pdo, $ownerCall, $ownerFpn) {
+    return fpwas_worked_states_in($pdo, $ownerCall, $ownerFpn, FPWAS_COUNT_FROM, null);
+}
+
+// States worked within an explicit date window: $from and
+// $to are YYYY-MM-DD bounds, or null for no bound. This is
+// the engine behind fpwas_worked_states (the standard
+// award, cutoff on) and fpwas_worked_states_year (the
+// yearly award, calendar-year window, no cutoff).
+function fpwas_worked_states_in(PDO $pdo, $ownerCall, $ownerFpn, $from, $to) {
     $states = fpwas_us_states();
     $stmt = $pdo->prepare(
         "SELECT * FROM qsos WHERE owner_call = :c AND owner_fpn = :f
@@ -551,6 +659,16 @@ function fpwas_worked_states(PDO $pdo, $ownerCall, $ownerFpn) {
     $first = array();
     $firstFp = array();
     while ($row = $stmt->fetch()) {
+        $d = trim((string)$row['qso_date']);
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $d)) {
+            continue; // no usable date: cannot count
+        }
+        if ($from !== null && $d < $from) {
+            continue;
+        }
+        if ($to !== null && $d > $to) {
+            continue;
+        }
         $spc = fpwas_canonical_spc($row['spc']);
         if (!isset($states[$spc])) {
             continue;
@@ -569,6 +687,35 @@ function fpwas_worked_states(PDO $pdo, $ownerCall, $ownerFpn) {
         $worked[$spc] = isset($firstFp[$spc]) ? $firstFp[$spc] : $row;
     }
     return $worked;
+}
+
+// States worked in one calendar year (v4.7.0): the yearly
+// WAS award, WAS-{year}. Counts only QSOs dated within
+// that year, 1 January to 31 December. The 2026-12-08
+// cutoff does NOT apply here: a yearly award is about the
+// whole year, so a WAS-2026 QSO dated in, say, March 2026
+// counts even though it is before the launch date.
+function fpwas_worked_states_year(PDO $pdo, $ownerCall, $ownerFpn, $year) {
+    $year = (int)$year;
+    return fpwas_worked_states_in($pdo, $ownerCall, $ownerFpn, $year . '-01-01', $year . '-12-31');
+}
+
+// Years in which one member has logged WAS QSOs, newest
+// first (for the yearly-WAS year selector). Only usable
+// YYYY-MM-DD dates are counted.
+function fpwas_years_with_qsos(PDO $pdo, $ownerCall, $ownerFpn) {
+    $stmt = $pdo->prepare(
+        "SELECT DISTINCT SUBSTR(qso_date, 1, 4) AS y FROM qsos
+         WHERE owner_call = :c AND owner_fpn = :f
+         AND qso_date GLOB '[0-9][0-9][0-9][0-9]-*'
+         ORDER BY y DESC"
+    );
+    $stmt->execute(array(':c' => $ownerCall, ':f' => (int)$ownerFpn));
+    $years = array();
+    while ($r = $stmt->fetch()) {
+        $years[] = (int)$r['y'];
+    }
+    return $years;
 }
 
 // How many of the counting QSOs in $rows (a worked-states
@@ -617,6 +764,16 @@ function fpwas_all_have_fp($rows) {
 // Golden Pig. A 'javelina' state is worked and is NOT
 // still needed. DC is folded into MD.
 function fpwas_state_summary(PDO $pdo, $ownerCall, $ownerFpn) {
+    return fpwas_state_summary_in($pdo, $ownerCall, $ownerFpn, FPWAS_COUNT_FROM, null);
+}
+
+// Per-state progress summary within an explicit date
+// window ($from/$to are YYYY-MM-DD bounds, or null for no
+// bound). The engine behind fpwas_state_summary (the
+// standard award, cutoff on). The yearly award does not
+// need a summary - fpwas_worked_states_year is enough for
+// its progress list.
+function fpwas_state_summary_in(PDO $pdo, $ownerCall, $ownerFpn, $from, $to) {
     $states = fpwas_us_states();
     $summary = array();
     foreach ($states as $code => $name) {
@@ -630,6 +787,16 @@ function fpwas_state_summary(PDO $pdo, $ownerCall, $ownerFpn) {
     $first = array();
     $firstFp = array();
     while ($row = $stmt->fetch()) {
+        $d = trim((string)$row['qso_date']);
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $d)) {
+            continue; // no usable date: cannot count
+        }
+        if ($from !== null && $d < $from) {
+            continue;
+        }
+        if ($to !== null && $d > $to) {
+            continue;
+        }
         $spc = fpwas_canonical_spc($row['spc']);
         if (!isset($states[$spc])) {
             continue;
@@ -696,16 +863,20 @@ function fpwas_dx_levels() {
 }
 
 // Countries worked for one member, from their DX log.
-// Since v4.4 a DX QSO counts whether or not the other
-// station has an FP number: the FP number is optional.
-// A Javelina (no FP#) is logged and counts, but does not
-// count toward the all-FP special award (Sky Dancers).
-// Returns array country-key => counting QSO row (the row
-// carries 'country_key' and 'country' as first logged).
-// Like WAS, when the member has worked the country with
-// an FP member, the counting QSO is the EARLIEST FP QSO
-// for the country; otherwise it is the earliest QSO.
+// v4.7.0: only QSOs dated FPWAS_COUNT_FROM or later count
+// (see fpwas_dx_worked_countries_in). A QSO dated before
+// the cutoff stays in the DX log but never appears here.
 function fpwas_dx_worked_countries(PDO $pdo, $ownerCall, $ownerFpn) {
+    return fpwas_dx_worked_countries_in($pdo, $ownerCall, $ownerFpn, FPWAS_COUNT_FROM, null);
+}
+
+// Countries worked within an explicit date window: $from
+// and $to are YYYY-MM-DD bounds, or null for no bound.
+// The engine behind fpwas_dx_worked_countries (the
+// standard award, cutoff on) and
+// fpwas_dx_worked_countries_year (the yearly DX award,
+// calendar-year window, no cutoff).
+function fpwas_dx_worked_countries_in(PDO $pdo, $ownerCall, $ownerFpn, $from, $to) {
     $stmt = $pdo->prepare(
         "SELECT * FROM dx_qsos WHERE owner_call = :c AND owner_fpn = :f
          ORDER BY qso_date ASC, utc ASC, id ASC"
@@ -714,6 +885,16 @@ function fpwas_dx_worked_countries(PDO $pdo, $ownerCall, $ownerFpn) {
     $first = array();
     $firstFp = array();
     while ($row = $stmt->fetch()) {
+        $d = trim((string)$row['qso_date']);
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $d)) {
+            continue; // no usable date: cannot count
+        }
+        if ($from !== null && $d < $from) {
+            continue;
+        }
+        if ($to !== null && $d > $to) {
+            continue;
+        }
         $key = fpwas_dx_norm_country($row['country']);
         if ($key === '') {
             continue;
@@ -734,6 +915,33 @@ function fpwas_dx_worked_countries(PDO $pdo, $ownerCall, $ownerFpn) {
     return $worked;
 }
 
+// Countries worked in one calendar year (v4.7.0): the
+// yearly DX award, DX-{year}. Counts only DX QSOs dated
+// within that year. The 2026-12-08 cutoff does NOT apply
+// here, exactly as for the yearly WAS award.
+function fpwas_dx_worked_countries_year(PDO $pdo, $ownerCall, $ownerFpn, $year) {
+    $year = (int)$year;
+    return fpwas_dx_worked_countries_in($pdo, $ownerCall, $ownerFpn, $year . '-01-01', $year . '-12-31');
+}
+
+// Years in which one member has logged DX QSOs, newest
+// first (for the yearly-DX year selector). Only usable
+// YYYY-MM-DD dates are counted.
+function fpwas_dx_years_with_qsos(PDO $pdo, $ownerCall, $ownerFpn) {
+    $stmt = $pdo->prepare(
+        "SELECT DISTINCT SUBSTR(qso_date, 1, 4) AS y FROM dx_qsos
+         WHERE owner_call = :c AND owner_fpn = :f
+         AND qso_date GLOB '[0-9][0-9][0-9][0-9]-*'
+         ORDER BY y DESC"
+    );
+    $stmt->execute(array(':c' => $ownerCall, ':f' => (int)$ownerFpn));
+    $years = array();
+    while ($r = $stmt->fetch()) {
+        $years[] = (int)$r['y'];
+    }
+    return $years;
+}
+
 // Per-country DX progress summary for one member.
 // Returns array country-key => array(
 //   'status' => 'worked' | 'confirmed' | 'javelina',
@@ -751,6 +959,14 @@ function fpwas_dx_worked_countries(PDO $pdo, $ownerCall, $ownerFpn) {
 // number yet) so the map can still show that it does not
 // count toward Sky Dancers.
 function fpwas_dx_summary(PDO $pdo, $ownerCall, $ownerFpn) {
+    return fpwas_dx_summary_in($pdo, $ownerCall, $ownerFpn, FPWAS_COUNT_FROM, null);
+}
+
+// Per-country DX progress summary within an explicit date
+// window ($from/$to are YYYY-MM-DD bounds, or null for no
+// bound). The engine behind fpwas_dx_summary (the standard
+// award, cutoff on).
+function fpwas_dx_summary_in(PDO $pdo, $ownerCall, $ownerFpn, $from, $to) {
     $summary = array();
     $stmt = $pdo->prepare(
         "SELECT * FROM dx_qsos WHERE owner_call = :c AND owner_fpn = :f
@@ -760,6 +976,16 @@ function fpwas_dx_summary(PDO $pdo, $ownerCall, $ownerFpn) {
     $first = array();
     $firstFp = array();
     while ($row = $stmt->fetch()) {
+        $d = trim((string)$row['qso_date']);
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $d)) {
+            continue; // no usable date: cannot count
+        }
+        if ($from !== null && $d < $from) {
+            continue;
+        }
+        if ($to !== null && $d > $to) {
+            continue;
+        }
         $key = fpwas_dx_norm_country($row['country']);
         if ($key === '') {
             continue;
@@ -808,18 +1034,27 @@ function fpwas_dx_summary(PDO $pdo, $ownerCall, $ownerFpn) {
 // threshold) for which they hold no pending or approved
 // application. Returns array(threshold, name), or null when
 // no level is reachable yet (or every reached level is
-// already pending/approved).
+// already pending/approved). v4.7.0: the standard award
+// counts only QSOs dated FPWAS_COUNT_FROM or later.
 function fpwas_dx_next_level(PDO $pdo, $ownerCall, $ownerFpn) {
-    $count = count(fpwas_dx_worked_countries($pdo, $ownerCall, $ownerFpn));
+    return fpwas_dx_next_level_in($pdo, $ownerCall, $ownerFpn, FPWAS_COUNT_FROM, null, 0);
+}
+
+// The next DX level within an explicit date window, for
+// applications of one year ($year = 0 for the standard
+// award, YYYY for a yearly award). The engine behind
+// fpwas_dx_next_level and fpwas_dx_next_level_year.
+function fpwas_dx_next_level_in(PDO $pdo, $ownerCall, $ownerFpn, $from, $to, $year) {
+    $count = count(fpwas_dx_worked_countries_in($pdo, $ownerCall, $ownerFpn, $from, $to));
     $levels = fpwas_dx_levels();
     if (empty($levels) || $count === 0) {
         return null;
     }
     $stmt = $pdo->prepare(
         "SELECT level FROM dx_applications WHERE applicant_call = :c AND applicant_fpn = :f
-         AND status IN ('pending','approved')"
+         AND status IN ('pending','approved') AND year = :y"
     );
-    $stmt->execute(array(':c' => $ownerCall, ':f' => (int)$ownerFpn));
+    $stmt->execute(array(':c' => $ownerCall, ':f' => (int)$ownerFpn, ':y' => (int)$year));
     $held = array();
     while ($r = $stmt->fetch()) {
         $held[(int)$r['level']] = true;
@@ -833,16 +1068,42 @@ function fpwas_dx_next_level(PDO $pdo, $ownerCall, $ownerFpn) {
     return null;
 }
 
+// The next DX level a member can apply for in one calendar
+// year (v4.7.0): the yearly DX award, DX-{year}. Counts
+// only DX QSOs dated within that year - no cutoff.
+function fpwas_dx_next_level_year(PDO $pdo, $ownerCall, $ownerFpn, $year) {
+    $year = (int)$year;
+    return fpwas_dx_next_level_in($pdo, $ownerCall, $ownerFpn, $year . '-01-01', $year . '-12-31', $year);
+}
+
 // Next DX certificate number (DX-001, DX-002, ...), computed
 // inside the caller's transaction so two approvals cannot
-// take the same number.
+// take the same number. v4.7.0: the standard series only
+// (year = 0) - yearly DX certificates are DX-2026-001,
+// DX-2026-002, ... (see fpwas_dx_year_next_cert_number).
 function fpwas_dx_next_cert_number(PDO $pdo) {
     $max = $pdo->query(
         "SELECT MAX(CAST(SUBSTR(cert_number, " . (strlen(FPWAS_DX_CERT_PREFIX) + 1) . ") AS INTEGER))
-         FROM dx_applications WHERE status = 'approved'"
+         FROM dx_applications WHERE status = 'approved' AND year = 0"
     )->fetchColumn();
     $n = ($max === null || $max === false) ? 0 : (int)$max;
     return FPWAS_DX_CERT_PREFIX . str_pad($n + 1, 3, '0', STR_PAD_LEFT);
+}
+
+// Next yearly DX certificate number (DX-2026-001,
+// DX-2026-002, ...), one series per year, computed inside
+// the caller's transaction like the standard series.
+function fpwas_dx_year_next_cert_number(PDO $pdo, $year) {
+    $year = (int)$year;
+    $prefix = 'DX-' . $year . '-';
+    $stmt = $pdo->prepare(
+        "SELECT MAX(CAST(SUBSTR(cert_number, " . (strlen($prefix) + 1) . ") AS INTEGER))
+         FROM dx_applications WHERE status = 'approved' AND year = :y"
+    );
+    $stmt->execute(array(':y' => $year));
+    $max = $stmt->fetchColumn();
+    $n = ($max === null || $max === false) ? 0 : (int)$max;
+    return $prefix . str_pad($n + 1, 3, '0', STR_PAD_LEFT);
 }
 
 // ---- Special all-FP awards (v4.4) ----
@@ -850,24 +1111,62 @@ function fpwas_dx_next_cert_number(PDO $pdo) {
 // Next Golden Pig certificate number (WAS-GP-001,
 // WAS-GP-002, ...), computed inside the caller's
 // transaction so two approvals cannot take the same number.
+// v4.7.0: the standard series only (year = 0) - the yearly
+// Golden Pig is WAS-GP-2026-001, WAS-GP-2026-002, ...
+// (see fpwas_gp_year_next_cert_number).
 function fpwas_gp_next_cert_number(PDO $pdo) {
     $max = $pdo->query(
         "SELECT MAX(CAST(SUBSTR(cert_number, " . (strlen(FPWAS_GP_CERT_PREFIX) + 1) . ") AS INTEGER))
-         FROM special_awards WHERE award_type = 'golden_pig'"
+         FROM special_awards WHERE award_type = 'golden_pig' AND year = 0"
     )->fetchColumn();
     $n = ($max === null || $max === false) ? 0 : (int)$max;
     return FPWAS_GP_CERT_PREFIX . str_pad($n + 1, 3, '0', STR_PAD_LEFT);
 }
 
+// Next yearly Golden Pig certificate number
+// (WAS-GP-2026-001, WAS-GP-2026-002, ...), one series per
+// year, computed inside the caller's transaction like the
+// standard series.
+function fpwas_gp_year_next_cert_number(PDO $pdo, $year) {
+    $year = (int)$year;
+    $prefix = 'WAS-GP-' . $year . '-';
+    $stmt = $pdo->prepare(
+        "SELECT MAX(CAST(SUBSTR(cert_number, " . (strlen($prefix) + 1) . ") AS INTEGER))
+         FROM special_awards WHERE award_type = 'golden_pig' AND year = :y"
+    );
+    $stmt->execute(array(':y' => $year));
+    $max = $stmt->fetchColumn();
+    $n = ($max === null || $max === false) ? 0 : (int)$max;
+    return $prefix . str_pad($n + 1, 3, '0', STR_PAD_LEFT);
+}
+
 // Next Sky Dancers certificate number (DX-SD-001,
 // DX-SD-002, ...), same pattern as the Golden Pig.
+// v4.7.0: the standard series only (year = 0) - the yearly
+// Sky Dancers is DX-SD-2026-001, DX-SD-2026-002, ...
 function fpwas_sd_next_cert_number(PDO $pdo) {
     $max = $pdo->query(
         "SELECT MAX(CAST(SUBSTR(cert_number, " . (strlen(FPWAS_SD_CERT_PREFIX) + 1) . ") AS INTEGER))
-         FROM special_awards WHERE award_type = 'sky_dancers'"
+         FROM special_awards WHERE award_type = 'sky_dancers' AND year = 0"
     )->fetchColumn();
     $n = ($max === null || $max === false) ? 0 : (int)$max;
     return FPWAS_SD_CERT_PREFIX . str_pad($n + 1, 3, '0', STR_PAD_LEFT);
+}
+
+// Next yearly Sky Dancers certificate number
+// (DX-SD-2026-001, DX-SD-2026-002, ...), one series per
+// year, same pattern as the yearly Golden Pig.
+function fpwas_sd_year_next_cert_number(PDO $pdo, $year) {
+    $year = (int)$year;
+    $prefix = 'DX-SD-' . $year . '-';
+    $stmt = $pdo->prepare(
+        "SELECT MAX(CAST(SUBSTR(cert_number, " . (strlen($prefix) + 1) . ") AS INTEGER))
+         FROM special_awards WHERE award_type = 'sky_dancers' AND year = :y"
+    );
+    $stmt->execute(array(':y' => $year));
+    $max = $stmt->fetchColumn();
+    $n = ($max === null || $max === false) ? 0 : (int)$max;
+    return $prefix . str_pad($n + 1, 3, '0', STR_PAD_LEFT);
 }
 
 // How many entries in this application snapshot have an
@@ -932,32 +1231,52 @@ function fpwas_snapshot_all_fp(PDO $pdo, $snapshot, $baseType) {
 // 'golden_pig' or 'sky_dancers'; $baseType is 'was' or
 // 'dx' and $baseId the standard application's id; $app is
 // the standard application row; $level/$levelName are the
-// DX level (0 / '' for the Golden Pig). Returns the new
-// special certificate number.
-function fpwas_issue_special_award(PDO $pdo, $awardType, $baseType, $baseId, $app, $level, $levelName, $admin, $now) {
-    $cert = ($awardType === 'golden_pig')
-        ? fpwas_gp_next_cert_number($pdo)
-        : fpwas_sd_next_cert_number($pdo);
+// DX level (0 / '' for the Golden Pig). $year is 0 for a
+// standard special award, or a calendar year for a yearly
+// one (the yearly Golden Pig / Sky Dancers, with the
+// WAS-GP-YYYY-NNN / DX-SD-YYYY-NNN series). Returns the
+// new special certificate number.
+function fpwas_issue_special_award(PDO $pdo, $awardType, $baseType, $baseId, $app, $level, $levelName, $admin, $now, $year = 0) {
+    $year = (int)$year;
+    if ($year > 0) {
+        $cert = ($awardType === 'golden_pig')
+            ? fpwas_gp_year_next_cert_number($pdo, $year)
+            : fpwas_sd_year_next_cert_number($pdo, $year);
+    } else {
+        $cert = ($awardType === 'golden_pig')
+            ? fpwas_gp_next_cert_number($pdo)
+            : fpwas_sd_next_cert_number($pdo);
+    }
     $stmt = $pdo->prepare(
-        "INSERT INTO special_awards (award_type, base_type, base_id, applicant_call, applicant_fpn, applicant_name, level, level_name, cert_number, approved_by, approved_at)
-         VALUES (:t, :bt, :bi, :c, :f, :n, :l, :ln, :cert, :by, :at)"
+        "INSERT INTO special_awards (award_type, base_type, base_id, applicant_call, applicant_fpn, applicant_name, level, level_name, cert_number, approved_by, approved_at, year)
+         VALUES (:t, :bt, :bi, :c, :f, :n, :l, :ln, :cert, :by, :at, :y)"
     );
     $stmt->execute(array(
         ':t' => $awardType, ':bt' => $baseType, ':bi' => (int)$baseId,
         ':c' => $app['applicant_call'], ':f' => (int)$app['applicant_fpn'],
         ':n' => $app['applicant_name'], ':l' => (int)$level, ':ln' => $levelName,
-        ':cert' => $cert, ':by' => $admin, ':at' => (int)$now,
+        ':cert' => $cert, ':by' => $admin, ':at' => (int)$now, ':y' => $year,
     ));
     return $cert;
 }
 
 // All special awards of one type, for the holders lists.
-// $awardType is 'golden_pig' or 'sky_dancers'.
-function fpwas_special_awards(PDO $pdo, $awardType) {
-    $stmt = $pdo->prepare(
-        "SELECT * FROM special_awards WHERE award_type = :t ORDER BY cert_number ASC"
-    );
-    $stmt->execute(array(':t' => $awardType));
+// $awardType is 'golden_pig' or 'sky_dancers'. $year is 0
+// for the standard all-time awards (the default), a
+// calendar year for that year's awards, or null for every
+// year (ordered by year, then certificate number).
+function fpwas_special_awards(PDO $pdo, $awardType, $year = 0) {
+    if ($year === null) {
+        $stmt = $pdo->prepare(
+            "SELECT * FROM special_awards WHERE award_type = :t ORDER BY year ASC, cert_number ASC"
+        );
+        $stmt->execute(array(':t' => $awardType));
+    } else {
+        $stmt = $pdo->prepare(
+            "SELECT * FROM special_awards WHERE award_type = :t AND year = :y ORDER BY cert_number ASC"
+        );
+        $stmt->execute(array(':t' => $awardType, ':y' => (int)$year));
+    }
     return $stmt->fetchAll();
 }
 
@@ -973,30 +1292,210 @@ function fpwas_special_award_for_base(PDO $pdo, $baseType, $baseId) {
 
 // One member's special awards, for their own "collect your
 // certificate" notice. $awardType is 'golden_pig' or
-// 'sky_dancers'.
-function fpwas_my_special_awards(PDO $pdo, $ownerCall, $ownerFpn, $awardType) {
+// 'sky_dancers'. $year is 0 for the standard all-time
+// award (the default) or a calendar year for a yearly one.
+function fpwas_my_special_awards(PDO $pdo, $ownerCall, $ownerFpn, $awardType, $year = 0) {
     $stmt = $pdo->prepare(
-        "SELECT * FROM special_awards WHERE applicant_call = :c AND applicant_fpn = :f AND award_type = :t ORDER BY cert_number ASC"
+        "SELECT * FROM special_awards WHERE applicant_call = :c AND applicant_fpn = :f AND award_type = :t AND year = :y ORDER BY cert_number ASC"
     );
-    $stmt->execute(array(':c' => $ownerCall, ':f' => (int)$ownerFpn, ':t' => $awardType));
+    $stmt->execute(array(':c' => $ownerCall, ':f' => (int)$ownerFpn, ':t' => $awardType, ':y' => (int)$year));
     return $stmt->fetchAll();
+}
+
+// --- Worked All CONUS mini award (v4.7.0) ------------------
+// CONUS is the 48 contiguous states - all US states except
+// Alaska (AK) and Hawaii (HI). DC counts as Maryland, same
+// as the standard WAS. CONUS is auto-issued at 48/48: no
+// application, no admin step. The standard CONUS counts
+// QSOs on/after the cutoff (FPWAS_COUNT_FROM); the yearly
+// CONUS counts QSOs within one calendar year, no cutoff.
+function fpwas_conus_states() {
+    $all = array_keys(fpwas_us_states());
+    $conus = array();
+    foreach ($all as $code) {
+        if ($code !== 'AK' && $code !== 'HI') { $conus[] = $code; }
+    }
+    return $conus;
+}
+
+// The member's CONUS states worked, standard (cutoff) or
+// yearly. Keys are state codes, values are the counting
+// QSO rows - the same FP-preferred counting as the full
+// WAS, just with AK and HI left out.
+function fpwas_worked_conus(PDO $pdo, $ownerCall, $ownerFpn) {
+    $worked = fpwas_worked_states($pdo, $ownerCall, $ownerFpn);
+    unset($worked['AK'], $worked['HI']);
+    return $worked;
+}
+function fpwas_worked_conus_year(PDO $pdo, $ownerCall, $ownerFpn, $year) {
+    $worked = fpwas_worked_states_year($pdo, $ownerCall, $ownerFpn, $year);
+    unset($worked['AK'], $worked['HI']);
+    return $worked;
+}
+
+// Next CONUS certificate number. Standard (year 0):
+// WAS-CONUS-001, WAS-CONUS-002, ...; yearly:
+// WAS-CONUS-2026-001, ... (one series per year).
+// Same MAX+1 pattern as the other series.
+function fpwas_conus_next_cert_number(PDO $pdo, $year) {
+    $year = (int)$year;
+    $prefix = FPWAS_CONUS_CERT_PREFIX . ($year > 0 ? $year . '-' : '');
+    $stmt = $pdo->prepare(
+        "SELECT MAX(CAST(SUBSTR(cert_number, " . (strlen($prefix) + 1) . ") AS INTEGER))
+         FROM conus_awards WHERE year = :y"
+    );
+    $stmt->execute(array(':y' => $year));
+    $max = $stmt->fetchColumn();
+    $n = ($max === null || $max === false) ? 0 : (int)$max;
+    return $prefix . str_pad($n + 1, 3, '0', STR_PAD_LEFT);
+}
+
+// One member's CONUS award for a year scope, or false.
+// $year is 0 for the standard award or a calendar year.
+function fpwas_my_conus_award(PDO $pdo, $ownerCall, $ownerFpn, $year = 0) {
+    $stmt = $pdo->prepare(
+        "SELECT * FROM conus_awards WHERE applicant_call = :c AND applicant_fpn = :f AND year = :y LIMIT 1"
+    );
+    $stmt->execute(array(':c' => $ownerCall, ':f' => (int)$ownerFpn, ':y' => (int)$year));
+    return $stmt->fetch();
+}
+
+// All CONUS awards, for the holders lists. $year is null
+// for every year (newest year first), or one year.
+function fpwas_conus_awards(PDO $pdo, $year = null) {
+    if ($year === null) {
+        return $pdo->query(
+            "SELECT * FROM conus_awards ORDER BY year DESC, cert_number ASC"
+        )->fetchAll();
+    }
+    $stmt = $pdo->prepare(
+        "SELECT * FROM conus_awards WHERE year = :y ORDER BY cert_number ASC"
+    );
+    $stmt->execute(array(':y' => (int)$year));
+    return $stmt->fetchAll();
+}
+
+// Auto-issue the CONUS award when the member has reached
+// 48/48 CONUS states for a year scope. Returns the award
+// row (existing or newly issued), or false when the member
+// has not reached 48/48 yet. Called when the WAS progress
+// is shown, so the award appears the moment the member
+// looks at the map after working the 48th state. The
+// UNIQUE(applicant_call, applicant_fpn, year) keeps a
+// double issue from ever creating two rows.
+function fpwas_maybe_issue_conus(PDO $pdo, $ownerCall, $ownerFpn, $name, $year = 0) {
+    $year = (int)$year;
+    $row = fpwas_my_conus_award($pdo, $ownerCall, $ownerFpn, $year);
+    if ($row) {
+        return $row;
+    }
+    $worked = ($year > 0)
+        ? fpwas_worked_conus_year($pdo, $ownerCall, $ownerFpn, $year)
+        : fpwas_worked_conus($pdo, $ownerCall, $ownerFpn);
+    if (count($worked) < 48) {
+        return false;
+    }
+    $cert = fpwas_conus_next_cert_number($pdo, $year);
+    try {
+        $stmt = $pdo->prepare(
+            "INSERT INTO conus_awards (applicant_call, applicant_fpn, applicant_name, year, cert_number, awarded_at)
+             VALUES (:c, :f, :n, :y, :cert, :t)"
+        );
+        $stmt->execute(array(
+            ':c' => $ownerCall, ':f' => (int)$ownerFpn, ':n' => $name,
+            ':y' => $year, ':cert' => $cert, ':t' => time(),
+        ));
+    } catch (PDOException $e) {
+        // Another request issued it first - fall through
+        // to the re-read below.
+    }
+    return fpwas_my_conus_award($pdo, $ownerCall, $ownerFpn, $year);
+}
+
+// The Uncle Sam pig (v4.7.0): a winged flying pig dressed
+// as Uncle Sam, for the CONUS award only. Same hand-drawn
+// path style as the dancing pigs (fpwas_dancing_pigs_svg()
+// in certificate.php) - the pig body is that pig's shape,
+// with a stars-and-stripes top hat and a red bow tie. All
+// paths, no text, no external file, so it renders in every
+// browser, in print, and in the html2canvas PDF/PNG
+// capture. One self-contained <svg> with no <defs>, no
+// <use> and no clip paths, so it can appear twice on one
+// page (standard + yearly badge) with no ID clashes.
+// $class is the CSS class on the <svg>: cert-uspig on the
+// certificate, conus-badge-svg on the WAS page.
+function fpwas_uncle_sam_pig_svg($class = 'cert-uspig') {
+    $star = 'M 0 -6 L 1.6 -1.6 L 6 0 L 1.6 1.6 L 0 6 L -1.6 1.6 L -6 0 L -1.6 -1.6 Z';
+    return '<svg class="' . fpwas_esc($class) . '" viewBox="0 0 210 155" role="img" aria-label="Winged flying pig dressed as Uncle Sam" xmlns="http://www.w3.org/2000/svg">'
+        // gold stars around the pig
+        . '<path d="' . $star . '" transform="translate(57,46)" fill="#c9a227"/>'
+        . '<path d="' . $star . '" transform="translate(171,40) scale(0.8)" fill="#c9a227"/>'
+        . '<path d="' . $star . '" transform="translate(47,106) scale(0.7)" fill="#c9a227"/>'
+        . '<path d="' . $star . '" transform="translate(175,118) scale(0.9)" fill="#c9a227"/>'
+        . '<g transform="translate(105,96)">'
+        // wings (behind the body) - the dancing pig's wings
+        . '<path d="M -4 -16 C -18 -42 -40 -48 -52 -38 C -38 -34 -24 -28 -12 -14 Z" fill="#fff8dc" stroke="#c9a227" stroke-width="1.5"/>'
+        . '<path d="M 4 -12 C -6 -32 -24 -38 -34 -30 C -22 -26 -10 -20 0 -10 Z" fill="#fdf3c8" stroke="#c9a227" stroke-width="1.5"/>'
+        // curly tail
+        . '<path d="M -40 -2 q -11 -2 -9 -11 q 2 -7 9 -4" fill="none" stroke="#d98aa8" stroke-width="2.5" stroke-linecap="round"/>'
+        // far legs (darker, behind the body)
+        . '<path d="M -28 14 l -6 22" stroke="#e89bb8" stroke-width="8" stroke-linecap="round"/>'
+        . '<path d="M 16 14 l 6 22" stroke="#e89bb8" stroke-width="8" stroke-linecap="round"/>'
+        // near legs
+        . '<path d="M -22 16 l -9 21" stroke="#f7c8d8" stroke-width="9" stroke-linecap="round"/>'
+        . '<path d="M 22 16 l 10 20" stroke="#f7c8d8" stroke-width="9" stroke-linecap="round"/>'
+        // body
+        . '<ellipse cx="0" cy="0" rx="42" ry="25" fill="#f7c8d8" stroke="#d98aa8" stroke-width="2"/>'
+        // ears (the hat, drawn next, covers them)
+        . '<path d="M 26 -26 L 30 -39 L 39 -28 Z" fill="#f2a8c0" stroke="#d98aa8" stroke-width="1.5"/>'
+        . '<path d="M 40 -28 L 46 -39 L 51 -26 Z" fill="#e89bb8" stroke="#d98aa8" stroke-width="1.5"/>'
+        // head, happy closed eye, smile, snout
+        . '<circle cx="36" cy="-14" r="17" fill="#f7c8d8" stroke="#d98aa8" stroke-width="2"/>'
+        . '<path d="M 32 -19 q 5 -5 10 0" fill="none" stroke="#4a2c2c" stroke-width="2" stroke-linecap="round"/>'
+        . '<path d="M 43 -4 q 5 4 11 0" fill="none" stroke="#8a4a5a" stroke-width="1.8" stroke-linecap="round"/>'
+        . '<ellipse cx="51" cy="-10" rx="8" ry="6" fill="#f2a8c0" stroke="#d98aa8" stroke-width="1.5"/>'
+        . '<circle cx="49" cy="-10" r="1.3" fill="#8a4a5a"/><circle cx="54" cy="-10" r="1.3" fill="#8a4a5a"/>'
+        // red bow tie under the chin
+        . '<path d="M 16 6 L 0 -2 L 0 14 Z" fill="#b03a2e" stroke="#7e2a20" stroke-width="1"/>'
+        . '<path d="M 16 6 L 32 -2 L 32 14 Z" fill="#b03a2e" stroke="#7e2a20" stroke-width="1"/>'
+        . '<circle cx="16" cy="6" r="3.5" fill="#b03a2e" stroke="#7e2a20" stroke-width="1"/>'
+        // Uncle Sam top hat, tilted, over the head
+        . '<g transform="translate(36,-14) rotate(-10)">'
+        // crown (blue, white stars)
+        . '<path d="M -15 -18 L -14 -60 L 14 -60 L 15 -18 Z" fill="#2e4a9e" stroke="#24407e" stroke-width="1.5"/>'
+        . '<path d="' . $star . '" transform="translate(-5,-49) scale(0.8)" fill="#fff"/>'
+        . '<path d="' . $star . '" transform="translate(5,-41) scale(0.6)" fill="#fff"/>'
+        // band (red and white stripes)
+        . '<rect x="-14" y="-30" width="28" height="12" fill="#fff"/>'
+        . '<rect x="-14" y="-30" width="5.6" height="12" fill="#c0392b"/>'
+        . '<rect x="-2.8" y="-30" width="5.6" height="12" fill="#c0392b"/>'
+        . '<rect x="8.4" y="-30" width="5.6" height="12" fill="#c0392b"/>'
+        // brim
+        . '<ellipse cx="0" cy="-14" rx="27" ry="6.5" fill="#24407e"/>'
+        . '</g>'
+        . '</g></svg>';
 }
 
 // Notify the admins that a member has applied for the DX
 // award. Same best-effort rule as the WAS notification: a
 // mail failure must never lose the application - the pending
-// listing on admin.php is the record of truth.
-function fpwas_notify_admins_dx(PDO $pdo, $app, $level, $levelName) {
+// listing on admin.php is the record of truth. $year is 0
+// for the standard award or a calendar year for a yearly
+// DX application (DX-2026, ...).
+function fpwas_notify_admins_dx(PDO $pdo, $app, $level, $levelName, $year = 0) {
     $emails = unserialize(FPWAS_ADMIN_EMAILS);
     if (!is_array($emails) || empty($emails)) {
         return 0;
     }
-    $subject = 'DX award application: ' . $app['applicant_call'] . ' (FP#' . fpwas_fmt_fp($app['applicant_fpn']) . ') - ' . $levelName . ' (' . (int)$level . ' countries)';
-    $body = "A Flying Pigs member has applied for the DX Award.\n\n"
+    $year = (int)$year;
+    $awardLabel = ($year > 0) ? 'DX Award ' . $year : 'DX Award';
+    $subject = 'DX award application: ' . $app['applicant_call'] . ' (FP#' . fpwas_fmt_fp($app['applicant_fpn']) . ') - ' . $levelName . ' (' . (int)$level . ' countries)' . ($year > 0 ? ' - ' . $year : '');
+    $body = "A Flying Pigs member has applied for the $awardLabel.\n\n"
         . 'Callsign: ' . $app['applicant_call'] . "\n"
         . 'Name: ' . $app['applicant_name'] . "\n"
         . 'FP#: ' . fpwas_fmt_fp($app['applicant_fpn']) . "\n"
         . 'Level: ' . $levelName . ' (' . (int)$level . " countries)\n"
+        . ($year > 0 ? 'Year: ' . $year . "\n" : '')
         . 'Applied: ' . gmdate('Y-m-d H:i', (int)$app['applied_at']) . " UTC\n\n"
         . "Review the DX log and approve or reject it here:\n"
         . fpwas_base_url() . "/admin.php\n";
@@ -1291,16 +1790,19 @@ function fpwas_valid_callsign($call) {
 // lose the application - the pending listing on admin.php
 // is the record of truth. Returns the number of addresses
 // the message was handed to.
-function fpwas_notify_admins(PDO $pdo, $app) {
+function fpwas_notify_admins(PDO $pdo, $app, $year = 0) {
     $emails = unserialize(FPWAS_ADMIN_EMAILS);
     if (!is_array($emails) || empty($emails)) {
         return 0;
     }
-    $subject = 'WAS award application: ' . $app['applicant_call'] . ' (FP#' . fpwas_fmt_fp($app['applicant_fpn']) . ')';
-    $body = "A Flying Pigs member has applied for the Worked All States Award.\n\n"
+    $year = (int)$year;
+    $awardLabel = ($year > 0) ? 'Worked All States Award ' . $year : 'Worked All States Award';
+    $subject = 'WAS award application: ' . $app['applicant_call'] . ' (FP#' . fpwas_fmt_fp($app['applicant_fpn']) . ')' . ($year > 0 ? ' - ' . $year : '');
+    $body = "A Flying Pigs member has applied for the $awardLabel.\n\n"
         . 'Callsign: ' . $app['applicant_call'] . "\n"
         . 'Name: ' . $app['applicant_name'] . "\n"
         . 'FP#: ' . fpwas_fmt_fp($app['applicant_fpn']) . "\n"
+        . ($year > 0 ? 'Year: ' . $year . "\n" : '')
         . 'Applied: ' . gmdate('Y-m-d H:i', (int)$app['applied_at']) . " UTC\n\n"
         . "Review the 50-state log and approve or reject it here:\n"
         . fpwas_base_url() . "/admin.php\n";
@@ -1336,14 +1838,32 @@ function fpwas_is_admin_pair($call, $fp) {
 
 // Next certificate number (WAS-001, WAS-002, ...), computed
 // inside the caller's transaction so two approvals cannot
-// take the same number.
+// take the same number. v4.7.0: the standard series only
+// (year = 0) - yearly WAS certificates are WAS-2026-001,
+// WAS-2026-002, ... (see fpwas_year_next_cert_number).
 function fpwas_next_cert_number(PDO $pdo) {
     $max = $pdo->query(
         "SELECT MAX(CAST(SUBSTR(cert_number, " . (strlen(FPWAS_CERT_PREFIX) + 1) . ") AS INTEGER))
-         FROM applications WHERE status = 'approved'"
+         FROM applications WHERE status = 'approved' AND year = 0"
     )->fetchColumn();
     $n = ($max === null || $max === false) ? 0 : (int)$max;
     return FPWAS_CERT_PREFIX . str_pad($n + 1, 3, '0', STR_PAD_LEFT);
+}
+
+// Next yearly WAS certificate number (WAS-2026-001,
+// WAS-2026-002, ...), one series per year, computed inside
+// the caller's transaction like the standard series.
+function fpwas_year_next_cert_number(PDO $pdo, $year) {
+    $year = (int)$year;
+    $prefix = 'WAS-' . $year . '-';
+    $stmt = $pdo->prepare(
+        "SELECT MAX(CAST(SUBSTR(cert_number, " . (strlen($prefix) + 1) . ") AS INTEGER))
+         FROM applications WHERE status = 'approved' AND year = :y"
+    );
+    $stmt->execute(array(':y' => $year));
+    $max = $stmt->fetchColumn();
+    $n = ($max === null || $max === false) ? 0 : (int)$max;
+    return $prefix . str_pad($n + 1, 3, '0', STR_PAD_LEFT);
 }
 
 function fpwas_esc($s) {
