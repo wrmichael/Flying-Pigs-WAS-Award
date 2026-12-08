@@ -48,8 +48,20 @@ function fpwas_validate_qso($in) {
     if (!preg_match('/^\d{4}$/', $c['utc']) || (int)substr($c['utc'], 0, 2) > 23 || (int)substr($c['utc'], 2, 2) > 59) {
         $errs[] = 'UTC must be a 4-digit time, 0000-2359.';
     }
+    // Digital modes (FT8/FT4/PSK/...) report signal strength in dB
+    // (e.g. -07, +03), not as an RST. Accept those and store 599,
+    // so digital QSOs count. The ADIF mapper already normalises
+    // FT8/FT4/PSK/... to 'Digital' before validation, and the
+    // manual form only offers 'Digital'.
+    $modeRaw = strtoupper(trim(isset($in['mode']) ? $in['mode'] : ''));
+    $isDigital = ($modeRaw === 'DIGITAL');
     foreach (array('rst_sent', 'rst_rcvd') as $f) {
-        $c[$f] = preg_replace('/\D/', '', isset($in[$f]) ? $in[$f] : '');
+        $rawRst = trim(isset($in[$f]) ? $in[$f] : '');
+        if ($isDigital && preg_match('/^[+-]?\d{1,2}$/', $rawRst)) {
+            $c[$f] = '599';
+            continue;
+        }
+        $c[$f] = preg_replace('/\D/', '', $rawRst);
         if (!preg_match('/^[1-5][1-9][1-9]$/', $c[$f])) {
             $errs[] = ($f === 'rst_sent' ? 'Sent RST' : 'Rcvd RST') . ' must be 3 digits, e.g. 599.';
         }
@@ -136,8 +148,20 @@ function fpwas_validate_dx_qso($in) {
     if (!preg_match('/^\d{4}$/', $c['utc']) || (int)substr($c['utc'], 0, 2) > 23 || (int)substr($c['utc'], 2, 2) > 59) {
         $errs[] = 'UTC must be a 4-digit time, 0000-2359.';
     }
+    // Digital modes (FT8/FT4/PSK/...) report signal strength in dB
+    // (e.g. -07, +03), not as an RST. Accept those and store 599,
+    // so digital QSOs count. The ADIF mapper already normalises
+    // FT8/FT4/PSK/... to 'Digital' before validation, and the
+    // manual form only offers 'Digital'.
+    $modeRaw = strtoupper(trim(isset($in['mode']) ? $in['mode'] : ''));
+    $isDigital = ($modeRaw === 'DIGITAL');
     foreach (array('rst_sent', 'rst_rcvd') as $f) {
-        $c[$f] = preg_replace('/\D/', '', isset($in[$f]) ? $in[$f] : '');
+        $rawRst = trim(isset($in[$f]) ? $in[$f] : '');
+        if ($isDigital && preg_match('/^[+-]?\d{1,2}$/', $rawRst)) {
+            $c[$f] = '599';
+            continue;
+        }
+        $c[$f] = preg_replace('/\D/', '', $rawRst);
         if (!preg_match('/^[1-5][1-9][1-9]$/', $c[$f])) {
             $errs[] = ($f === 'rst_sent' ? 'Sent RST' : 'Rcvd RST') . ' must be 3 digits, e.g. 599.';
         }
@@ -907,7 +931,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
     <li>Log your QSOs in the WAS Award tab, one row per contact: call, date, UTC, RSTs, band, mode, name, SPC (state), FP# and a comment. The <strong>band is required</strong> &mdash; the exact frequency is optional (enter it when you know it, or leave it blank). Or import an ADIF file from your own logger, in the ADIF Import / Export sub-tab of the award it belongs to (WAS or DX). FP numbers are shown with the club's minus sign, e.g. FP# -4286. <strong>The FP# is optional</strong> &mdash; a QSO counts with or without one.</li>
     <li>Modes: CW, SSB, AM, Digital. Both sides must be QRP for the QSO to count.</li>
     <li>A state counts when you have a logged QSO with that SPC, whether or not it has an FP number. The District of Columbia counts as Maryland.</li>
-    <li>A station with no FP number is a <strong>Javelina</strong> (the club's word for a station that is not a Flying Pig). A Javelina QSO is logged and it counts toward the award &mdash; but it does not count toward the <strong>Golden Pig</strong>, the special award for working all 50 states with Flying Pig members only. Work an FP member in a state and that state upgrades toward the Golden Pig.</li>
+    <li>A station with no FP number is a <strong>Javelina</strong> (the club's word for a station that is not a Flying Pig). A Javelina QSO is logged and it counts toward the award.</li>
     <li>Tick the Conf box on a QSO once you have confirmed it. Conf does not change the count &mdash; the admin is the final check.</li>
     <li>When all 50 states are worked, apply for the award. An admin reviews your log and, once approved, you collect a printable certificate here. If every one of your 50 counting QSOs was with an FP member, the <strong>Golden Pig</strong> certificate (WAS-GP-001, WAS-GP-002, &hellip;) is issued with it.</li>
     <li>The <strong>DX Award</strong> (DX Award tab, once you are logged in) works the same way for stations outside the US and Canada: log DX QSOs with a Country, work distinct countries, and apply for the Piglet (10), Hog (25), Boar (50) and Flying Pig (100) levels in turn. A DX level reached with FP members also earns the <strong>Sky Dancers</strong> certificate (DX-SD-001, DX-SD-002, &hellip;).</li>
@@ -1063,7 +1087,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
         <td><?php echo fpwas_esc($q['name']); ?></td>
         <td><?php echo fpwas_esc($q['spc']); ?></td>
         <td><?php echo $isJav ? '<span class="jav" title="Javelina - no FP number">Javelina</span>' : fpwas_esc(fpwas_fmt_fp($q['fp'])); ?></td>
-        <td><?php echo fpwas_esc($q['comment']); ?><?php echo !$counts ? ' <span class="fine">(does not count: not a US state)</span>' : ($isJav ? ' <span class="fine">(no FP# &mdash; counts, but not toward the Golden Pig)</span>' : ''); ?></td>
+        <td><?php echo fpwas_esc($q['comment']); ?><?php echo !$counts ? ' <span class="fine">(does not count: not a US state)</span>' : ''; ?></td>
         <td>
           <form method="post" action="index.php" class="conf-form">
             <input type="hidden" name="action" value="conf">
@@ -1117,14 +1141,14 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
     <p class="fine">Work an FP member in these states to count them toward the Golden Pig too: <strong><?php echo fpwas_esc(implode(', ', $javelinaOnly)); ?></strong></p>
   <?php endif; ?>
   <?php if (!empty($javelinaOnly)): ?>
-    <p class="fine">Worked without an FP# yet: <strong><?php echo fpwas_esc(implode(', ', $javelinaOnly)); ?></strong> &mdash; those states count toward the award, but only a QSO with an FP member counts toward the Golden Pig. Work an FP member there and the state upgrades.</p>
+    <p class="fine">Worked without an FP# yet: <strong><?php echo fpwas_esc(implode(', ', $javelinaOnly)); ?></strong> &mdash; those states count toward the award.</p>
   <?php endif; ?>
   <div class="map-wrap">
     <?php echo fpwas_us_map_svg($summary); ?>
     <div class="map-legend">
       <span class="legend-swatch st-confirmed"></span> Worked + confirmed
       <span class="legend-swatch st-worked"></span> Worked, not confirmed
-      <span class="legend-swatch st-javelina"></span> Worked, no FP# yet &mdash; counts, not toward the Golden Pig
+      <span class="legend-swatch st-javelina"></span> Worked, no FP# yet
       <span class="legend-swatch st-missing"></span> Not worked yet
       <span class="fine">DC counts as Maryland.</span>
     </div>
@@ -1142,7 +1166,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
       </div>
     <?php endforeach; ?>
   </div>
-  <p class="fine">A state counts when a logged QSO has that SPC &mdash; an FP number is optional. DC counts as Maryland. A QSO with no FP number is a Javelina &mdash; it counts toward the award, but not toward the Golden Pig: the Golden Pig needs all 50 states worked with Flying Pig members. Conf (&#10003;) is shown for your records and the admin &mdash; it does not change the count.</p>
+  <p class="fine">A state counts when a logged QSO has that SPC &mdash; an FP number is optional. DC counts as Maryland. A QSO with no FP number is a Javelina &mdash; it counts toward the award. Conf (&#10003;) is shown for your records and the admin &mdash; it does not change the count.</p>
 
   <?php if (count($worked) >= 50 && (!$myApp || $myApp['status'] === 'rejected')): ?>
     <form method="post" action="index.php" onsubmit="return confirm('Apply for the Worked All States Award with your current 50-state log?');">
@@ -1194,13 +1218,21 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
   </div>
   <div class="subtab-panel" id="subtab-was-adif" data-subtab="adif" role="tabpanel"<?php echo $activeSubtab === 'adif' ? '' : ' hidden'; ?>>
 
+  <h3>Import ADIF</h3>
+  <p>Log elsewhere? Upload an .adi file from your logger (up to 2 MB, 5000 QSOs per import). CALL, date, time, RSTs, band (or frequency), mode, name, state and comment are imported. The band is required &mdash; a record with a BAND field uses it, otherwise the band is worked out from FREQ, and a record with neither is skipped. The exact frequency is optional. A QSO already in your log (same call, date and UTC) is skipped as a duplicate. Records that fail the same checks as a manual entry are skipped and listed. If a record has no FP number it is still imported and it counts &mdash; edit it afterwards to add the FP# so it also counts toward the Golden Pig. If a record has no STATE, the state is looked up on QRZ when QRZ is set up (the lookup checks an internal cache first, and a state the file gives is never looked up). This import touches only your WAS log, never the DX log.</p>
+  <form method="post" action="index.php" enctype="multipart/form-data" class="import-form">
+    <input type="hidden" name="action" value="import_adif">
+    <label>ADIF file (.adi) <input name="adif" type="file" accept=".adi" required></label>
+    <button type="submit" class="btn">Import ADIF</button>
+  </form>
+
   <?php if ($importResult): ?>
     <div class="notice box">
       <p><strong>ADIF import:</strong>
       <?php echo (int)count($importResult['imported']); ?> imported,
       <?php echo (int)count($importResult['duplicates']); ?> duplicates skipped,
       <?php echo (int)count($importResult['invalid']); ?> invalid skipped,
-      <?php echo (int)count($importResult['missing_fp']); ?> imported without an FP number (logged and counts, but not toward the Golden Pig).
+      <?php echo (int)count($importResult['missing_fp']); ?> imported without an FP number.
       <?php if (!empty($importResult['qrz_filled'])): ?> <?php echo (int)$importResult['qrz_filled']; ?> states filled in from QRZ.<?php endif; ?>
       <?php if ($importResult['error'] !== ''): ?> <?php echo fpwas_esc($importResult['error']); ?><?php endif; ?>
       </p>
@@ -1216,7 +1248,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
         </ul>
       <?php endif; ?>
       <?php if (!empty($importResult['missing_fp'])): ?>
-        <p><strong>Imported without an FP number</strong> (they count toward the award, but not toward the Golden Pig) &mdash; click Edit to add the FP#:</p>
+        <p><strong>Imported without an FP number</strong> &mdash; click Edit to add the FP#:</p>
         <ul>
           <?php foreach ($importResult['missing_fp'] as $mf): ?>
           <li><?php echo fpwas_esc($mf['call']); ?>, <?php echo fpwas_esc($mf['date']); ?>, <?php echo fpwas_esc($mf['spc']); ?> &mdash; <a href="index.php?edit=<?php echo (int)$mf['id']; ?>">Edit</a></li>
@@ -1225,14 +1257,6 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
       <?php endif; ?>
     </div>
   <?php endif; ?>
-
-  <h3>Import ADIF</h3>
-  <p>Log elsewhere? Upload an .adi file from your logger (up to 2 MB, 5000 QSOs per import). CALL, date, time, RSTs, band (or frequency), mode, name, state and comment are imported. The band is required &mdash; a record with a BAND field uses it, otherwise the band is worked out from FREQ, and a record with neither is skipped. The exact frequency is optional. A QSO already in your log (same call, date and UTC) is skipped as a duplicate. Records that fail the same checks as a manual entry are skipped and listed. If a record has no FP number it is still imported and it counts &mdash; edit it afterwards to add the FP# so it also counts toward the Golden Pig. If a record has no STATE, the state is looked up on QRZ when QRZ is set up (the lookup checks an internal cache first, and a state the file gives is never looked up). This import touches only your WAS log, never the DX log.</p>
-  <form method="post" action="index.php" enctype="multipart/form-data" class="import-form">
-    <input type="hidden" name="action" value="import_adif">
-    <label>ADIF file (.adi) <input name="adif" type="file" accept=".adi" required></label>
-    <button type="submit" class="btn">Import ADIF</button>
-  </form>
 
   <h3>Export ADIF</h3>
   <p>Download your whole log as an .adi file, for your own logger or a backup. BAND is written, and FREQ when a frequency was logged. The FP number is written into COMMENT as "FP#-1234" (so it round-trips through the import), and the Conf box is written as QSL_RCVD (Y/N). This export touches only your WAS log.</p>
@@ -1257,7 +1281,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
   }
 ?>
   <h3>DX Award</h3>
-  <p>Work stations <strong>outside the United States and Canada</strong> (the club's PigWalk rule: "Canada:US Contacts not considered DX"). A country counts when you have a logged DX QSO there &mdash; an FP number is optional, both sides QRP. A Javelina (no FP number) is logged and counts, but does not count toward <strong>Sky Dancers</strong>, the special award for reaching a DX level with FP members only. Countries are counted distinct, case-insensitively. Levels are applied for in turn, and each earns its own certificate.</p>
+  <p>Work stations <strong>outside the United States and Canada</strong> (the club's PigWalk rule: "Canada:US Contacts not considered DX"). A country counts when you have a logged DX QSO there &mdash; an FP number is optional, both sides QRP. A Javelina (no FP number) is logged and counts. Countries are counted distinct, case-insensitively. Levels are applied for in turn, and each earns its own certificate.</p>
   <p class="fine">Levels (approved by the club leaders on 2026-12-04; the numbers and names are config constants in config.php): <?php echo fpwas_esc(implode(', ', array_map(function ($lv) { return $lv[1] . ' (' . (int)$lv[0] . ')'; }, $dxLevels))); ?>.</p>
 
   <?php if ($myDxApp): ?>
@@ -1353,7 +1377,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
         <td><?php echo fpwas_esc($q['name']); ?></td>
         <td><?php echo fpwas_esc($q['country']); ?></td>
         <td><?php echo $dxIsJav ? '<span class="jav" title="Javelina - no FP number">Javelina</span>' : fpwas_esc(fpwas_fmt_fp($q['fp'])); ?></td>
-        <td><?php echo fpwas_esc($q['comment']); ?><?php echo $dxIsJav ? ' <span class="fine">(no FP# &mdash; counts, but not toward Sky Dancers)</span>' : ''; ?></td>
+        <td><?php echo fpwas_esc($q['comment']); ?></td>
         <td>
           <form method="post" action="index.php" class="conf-form">
             <input type="hidden" name="action" value="dx_conf">
@@ -1408,14 +1432,14 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
     <p><strong>All DX levels earned!</strong> You have worked <?php echo $dxCount; ?> countries.</p>
   <?php endif; ?>
   <?php if (!empty($dxJavOnly)): ?>
-    <p class="fine">Worked without an FP# yet: <strong><?php echo fpwas_esc(implode(', ', $dxJavOnly)); ?></strong> &mdash; those countries count toward the award, but only a QSO with an FP member counts toward Sky Dancers. Work an FP member there and the country upgrades.</p>
+    <p class="fine">Worked without an FP# yet: <strong><?php echo fpwas_esc(implode(', ', $dxJavOnly)); ?></strong> &mdash; those countries count toward the award.</p>
   <?php endif; ?>
   <div class="map-wrap">
     <?php echo fpwas_world_map_svg($dxSummary); ?>
     <div class="map-legend">
       <span class="legend-swatch st-confirmed"></span> Worked + confirmed
       <span class="legend-swatch st-worked"></span> Worked, not confirmed
-      <span class="legend-swatch st-javelina"></span> Worked, no FP# yet &mdash; counts, not toward Sky Dancers
+      <span class="legend-swatch st-javelina"></span> Worked, no FP# yet
       <span class="legend-swatch st-missing"></span> Not worked yet
       <span class="fine">A few very small countries are too small to draw at this scale, so they are counted but not coloured on the map. Antarctica is not drawn.</span>
     </div>
@@ -1430,7 +1454,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
   <?php else: ?>
     <p>No DX countries worked yet. Log a DX QSO below to start.</p>
   <?php endif; ?>
-  <p class="fine">A country counts when a logged DX QSO has that Country &mdash; an FP number is optional. A QSO with no FP number is a Javelina &mdash; it counts toward the award, but not toward Sky Dancers: Sky Dancers needs the level's worth of countries worked with Flying Pig members. Conf (&#10003;) is shown for your records and the admin &mdash; it does not change the count.</p>
+  <p class="fine">A country counts when a logged DX QSO has that Country &mdash; an FP number is optional. A QSO with no FP number is a Javelina &mdash; it counts toward the award. Conf (&#10003;) is shown for your records and the admin &mdash; it does not change the count.</p>
 
   <?php if ($dxNextLevel !== null && (!$myDxApp || $myDxApp['status'] !== 'pending')): ?>
     <form method="post" action="index.php" onsubmit="return confirm('Apply for the DX Award - <?php echo fpwas_esc($dxNextLevel[1]); ?> level (<?php echo (int)$dxNextLevel[0]; ?> countries) - with your current DX log?');">
@@ -1480,13 +1504,21 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
   </div>
   <div class="subtab-panel" id="subtab-dx-adif" data-subtab="adif" role="tabpanel"<?php echo $activeSubtab === 'adif' ? '' : ' hidden'; ?>>
 
+  <h3>Import DX ADIF</h3>
+  <p>Log DX elsewhere? Upload an .adi file from your logger (up to 2 MB, 5000 QSOs per import). CALL, date, time, RSTs, band (or frequency), mode, name, COUNTRY (or DXCC) and comment are imported. The band is required &mdash; a record with a BAND field uses it, otherwise the band is worked out from FREQ, and a record with neither is skipped. The exact frequency is optional. A QSO already in your DX log (same call, date and UTC) is skipped as a duplicate. Records that fail the same checks as a manual entry are skipped and listed. If a record has no FP number it is still imported and it counts &mdash; edit it afterwards to add the FP# so it also counts toward Sky Dancers. If a record has no COUNTRY, the country is looked up on QRZ when QRZ is set up (the lookup checks an internal cache first, and a country the file gives is never looked up). This import touches only your DX log, never the WAS log.</p>
+  <form method="post" action="index.php" enctype="multipart/form-data" class="import-form">
+    <input type="hidden" name="action" value="dx_import_adif">
+    <label>ADIF file (.adi) <input name="adif" type="file" accept=".adi" required></label>
+    <button type="submit" class="btn">Import DX ADIF</button>
+  </form>
+
   <?php if ($dxImportResult): ?>
     <div class="notice box">
       <p><strong>DX ADIF import:</strong>
       <?php echo (int)count($dxImportResult['imported']); ?> imported,
       <?php echo (int)count($dxImportResult['duplicates']); ?> duplicates skipped,
       <?php echo (int)count($dxImportResult['invalid']); ?> invalid skipped,
-      <?php echo (int)count($dxImportResult['missing_fp']); ?> imported without an FP number (logged and counts, but not toward Sky Dancers).
+      <?php echo (int)count($dxImportResult['missing_fp']); ?> imported without an FP number.
       <?php if (!empty($dxImportResult['qrz_filled'])): ?> <?php echo (int)$dxImportResult['qrz_filled']; ?> countries filled in from QRZ.<?php endif; ?>
       <?php if ($dxImportResult['error'] !== ''): ?> <?php echo fpwas_esc($dxImportResult['error']); ?><?php endif; ?>
       </p>
@@ -1502,7 +1534,7 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
         </ul>
       <?php endif; ?>
       <?php if (!empty($dxImportResult['missing_fp'])): ?>
-        <p><strong>Imported without an FP number</strong> (they count toward the award, but not toward Sky Dancers) &mdash; click Edit to add the FP#:</p>
+        <p><strong>Imported without an FP number</strong> &mdash; click Edit to add the FP#:</p>
         <ul>
           <?php foreach ($dxImportResult['missing_fp'] as $mf): ?>
           <li><?php echo fpwas_esc($mf['call']); ?>, <?php echo fpwas_esc($mf['date']); ?>, <?php echo fpwas_esc($mf['country']); ?> &mdash; <a href="index.php?tab=dx&amp;dx_edit=<?php echo (int)$mf['id']; ?>">Edit</a></li>
@@ -1511,14 +1543,6 @@ $sdHolders = fpwas_special_awards($pdo, 'sky_dancers');
       <?php endif; ?>
     </div>
   <?php endif; ?>
-
-  <h3>Import DX ADIF</h3>
-  <p>Log DX elsewhere? Upload an .adi file from your logger (up to 2 MB, 5000 QSOs per import). CALL, date, time, RSTs, band (or frequency), mode, name, COUNTRY (or DXCC) and comment are imported. The band is required &mdash; a record with a BAND field uses it, otherwise the band is worked out from FREQ, and a record with neither is skipped. The exact frequency is optional. A QSO already in your DX log (same call, date and UTC) is skipped as a duplicate. Records that fail the same checks as a manual entry are skipped and listed. If a record has no FP number it is still imported and it counts &mdash; edit it afterwards to add the FP# so it also counts toward Sky Dancers. If a record has no COUNTRY, the country is looked up on QRZ when QRZ is set up (the lookup checks an internal cache first, and a country the file gives is never looked up). This import touches only your DX log, never the WAS log.</p>
-  <form method="post" action="index.php" enctype="multipart/form-data" class="import-form">
-    <input type="hidden" name="action" value="dx_import_adif">
-    <label>ADIF file (.adi) <input name="adif" type="file" accept=".adi" required></label>
-    <button type="submit" class="btn">Import DX ADIF</button>
-  </form>
 
   <h3>Export DX ADIF</h3>
   <p>Download your whole DX log as an .adi file, for your own logger or a backup. BAND is written, and FREQ when a frequency was logged. COUNTRY is written, the FP number is written into COMMENT as "FP#-1234" (so it round-trips through the DX import), and the Conf box is written as QSL_RCVD (Y/N). This export touches only your DX log.</p>

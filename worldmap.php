@@ -731,7 +731,7 @@ function fpwas_world_map_svg($dxSummary) {
         'missing'   => 'not worked yet',
         'worked'    => 'worked',
         'confirmed' => 'worked and confirmed',
-        'javelina'  => 'worked, no FP# yet - counts, not toward Sky Dancers',
+        'javelina'  => 'worked, no FP# yet',
     );
     $byIso = array();
     $info = array();

@@ -79,7 +79,7 @@ function fpwas_us_map_svg($summary) {
         'missing'   => 'not worked yet',
         'worked'    => 'worked',
         'confirmed' => 'worked and confirmed',
-        'javelina'  => 'worked, no FP# yet - counts, not toward the Golden Pig',
+        'javelina'  => 'worked, no FP# yet',
     );
     $h = '<svg class="usmap" viewBox="0 0 959 593" role="img" aria-label="Map of the United States showing worked states">';
     foreach ($states as $code => $name) {

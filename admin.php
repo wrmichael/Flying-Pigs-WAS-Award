@@ -281,7 +281,7 @@ if ($isAdmin) {
         $javQsos = $jstmt->fetchAll();
       ?>
       <?php if (!empty($javQsos)): ?>
-        <p><strong>Javelina QSOs logged</strong> (no FP number &mdash; they count toward the award, but not toward the Golden Pig):</p>
+        <p><strong>Javelina QSOs logged</strong>:</p>
         <ul class="fine">
           <?php foreach ($javQsos as $jq): ?>
           <li><?php echo fpwas_esc($jq['callsign']); ?>, <?php echo fpwas_esc($jq['qso_date']); ?> <?php echo fpwas_esc($jq['utc']); ?>, <?php echo fpwas_esc($jq['spc']); ?></li>
@@ -405,7 +405,7 @@ if ($isAdmin) {
         $javDx = $jstmt->fetchAll();
       ?>
       <?php if (!empty($javDx)): ?>
-        <p><strong>Javelina DX QSOs logged</strong> (no FP number &mdash; they count toward the award, but not toward Sky Dancers):</p>
+        <p><strong>Javelina DX QSOs logged</strong>:</p>
         <ul class="fine">
           <?php foreach ($javDx as $jq): ?>
           <li><?php echo fpwas_esc($jq['callsign']); ?>, <?php echo fpwas_esc($jq['qso_date']); ?> <?php echo fpwas_esc($jq['utc']); ?>, <?php echo fpwas_esc($jq['country']); ?></li>

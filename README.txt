@@ -1,7 +1,16 @@
 FLYING PIGS WORKED ALL STATES (WAS) AWARD - PHP + SQLite
-Version 4.6
+Version 4.6.1
 Club station W8PIG - Flying Pigs International QRP Club
 ========================================================
+
+v4.6.1: digital modes (FT8, FT4, PSK, JS8, RTTY and all other
+digital modes) now count. They report signal strength in dB
+(e.g. -07, +03) instead of an RST, and those dB reports are
+now accepted and stored as 599 instead of rejecting the QSO.
+Also: the ADIF upload form now sits above the import results
+on both ADIF pages, and the "not toward the Golden Pig /
+Sky Dancers" notes were removed from the logbook, map and
+help text.
 
 v4.6: a QSO with no STATE (WAS) or no COUNTRY (DX) can now
 have it filled in from QRZ. The lookup runs only when the
@@ -579,6 +588,17 @@ INSTALL
 
 7. Visit https://fpqrp.org/was/ and request a password
    with your callsign, FP number and email. Oink.
+
+UPGRADING FROM V4.6
+-------------------
+- Replace the v4.6 files with the v4.6.1 files (keep your
+  was.sqlite database - do not delete it). No manual
+  database change is needed. Existing users, QSOs,
+  applications and certificates are untouched.
+- Digital modes (FT8, FT4, PSK, JS8, RTTY and all other
+  digital modes) now count: a dB signal report (e.g. -07,
+  +03) is accepted and stored as 599 instead of rejecting
+  the QSO. CW/SSB/AM still require a 3-digit RST.
 
 UPGRADING FROM V4.5
 -------------------

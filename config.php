@@ -2,6 +2,12 @@
 // ============================================================
 // Flying Pigs Worked All States (WAS) Award - configuration
 // Edit the values in this file to suit your hosting.
+// Version 4.6.1: digital-mode RST fix (FT8/FT4/PSK/... report
+// signal strength in dB, e.g. -07, not as an RST - those are
+// now accepted and stored as 599, so digital QSOs count),
+// plus the ADIF upload form moved above the import results
+// and the "not toward the Golden Pig / Sky Dancers" notes
+// removed from the logbook, map and help text.
 // Version 4.6: QRZ lookup for a missing STATE (WAS) or
 // COUNTRY (DX) - cache first, then the QRZ XML API, only
 // when the state/country was not given. Credentials live
@@ -142,7 +148,7 @@ if (!defined('FPWAS_QRZ_PASSWORD')) { define('FPWAS_QRZ_PASSWORD', ''); }
 if (!defined('FPWAS_QRZ_API_KEY')) { define('FPWAS_QRZ_API_KEY', ''); }
 if (!defined('FPWAS_QRZ_CACHE_DAYS')) { define('FPWAS_QRZ_CACHE_DAYS', 180); }
 if (!defined('FPWAS_QRZ_TIMEOUT')) { define('FPWAS_QRZ_TIMEOUT', 10); }
-if (!defined('FPWAS_QRZ_AGENT')) { define('FPWAS_QRZ_AGENT', 'FlyingPigsWAS/4.6'); }
+if (!defined('FPWAS_QRZ_AGENT')) { define('FPWAS_QRZ_AGENT', 'FlyingPigsWAS/4.6.1'); }
 
 // --- Mail -----------------------------------------------------
 // "From" address for the emails this system sends (account
