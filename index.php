@@ -1,6 +1,6 @@
 <?php
 // ============================================================
-// Flying Pigs WAS Award - member logbook + progress (v4)
+// Flying Pigs WAS Award - member logbook + progress (v4.8.0)
 // Top-level tabs: WAS Award (logbook + US map/summary +
 // apply + holders), DX Award (DX log + world map + apply),
 // ADIF Import / Export. Login is callsign + password. The
@@ -106,6 +106,18 @@ function fpwas_validate_qso($in) {
     if (!preg_match('/^[A-Z]{2}$/', $c['spc']) || (!isset($states[$c['spc']]) && $c['spc'] !== 'DC')) {
         $errs[] = 'SPC must be a 2-letter US state code (DC counts as MD).';
     }
+    // v4.8.0: one shared log - a WAS QSO may also carry a
+    // country (an ADIF record with both STATE and COUNTRY).
+    // It is passed through, not validated: the SPC above is
+    // what makes it a WAS QSO. But a US or Canadian country
+    // on a WAS QSO is not DX (PigWalk) - it is dropped, so
+    // the DX logbook does not fill up with US contacts just
+    // because the file also gave COUNTRY. A non-US country
+    // is kept: the row then counts for both awards.
+    $c['country'] = trim(isset($in['country']) ? $in['country'] : '');
+    if (empty($errs) && fpwas_is_us_or_canada_country($c['country'])) {
+        $c['country'] = '';
+    }
     $c['fp'] = fpwas_parse_fp(isset($in['fp']) ? $in['fp'] : '');
     // fp is stored NEGATIVE, so the range check uses ABS().
     if ($c['fp'] !== '' && (abs((int)$c['fp']) < 1 || abs((int)$c['fp']) > 99999)) {
@@ -206,6 +218,10 @@ function fpwas_validate_dx_qso($in) {
     } elseif (strlen($c['country']) > FPWAS_DX_MAX_COUNTRY_CHARS) {
         $errs[] = 'Country is too long.';
     }
+    // v4.8.0: one shared log - a DX QSO has no SPC (a STATE
+    // on a DX record is a province, not a US state, so it is
+    // not stored as one).
+    $c['spc'] = '';
     $c['fp'] = fpwas_parse_fp(isset($in['fp']) ? $in['fp'] : '');
     // fp is stored NEGATIVE, so the range check uses ABS().
     if ($c['fp'] !== '' && (abs((int)$c['fp']) < 1 || abs((int)$c['fp']) > 99999)) {
@@ -220,28 +236,33 @@ function fpwas_validate_dx_qso($in) {
 }
 
 // Insert one validated QSO for the logged-in member.
+// v4.8.0: one shared log - a WAS QSO is a qsos row with an
+// SPC set (and a country too when the record carries one).
 function fpwas_insert_qso(PDO $pdo, $me, $c) {
     $now = time();
     $stmt = $pdo->prepare(
-        "INSERT INTO qsos (owner_call, owner_fpn, callsign, qso_date, utc, rst_sent, rst_rcvd, khz, band, mode, name, spc, fp, comment, confirmed, created_at, updated_at)
-         VALUES (:oc, :of, :call, :d, :u, :rs, :rr, :khz, :band, :mode, :name, :spc, :fp, :com, :conf, :now, :now)"
+        "INSERT INTO qsos (owner_call, owner_fpn, callsign, qso_date, utc, rst_sent, rst_rcvd, khz, band, mode, name, spc, country, fp, comment, confirmed, created_at, updated_at)
+         VALUES (:oc, :of, :call, :d, :u, :rs, :rr, :khz, :band, :mode, :name, :spc, :country, :fp, :com, :conf, :now, :now)"
     );
     $stmt->execute(array(
         ':oc' => $me['call'], ':of' => $me['fpn'], ':call' => $c['callsign'],
         ':d' => $c['qso_date'], ':u' => $c['utc'], ':rs' => $c['rst_sent'],
         ':rr' => $c['rst_rcvd'], ':khz' => $c['khz'], ':band' => $c['band'], ':mode' => $c['mode'],
-        ':name' => $c['name'], ':spc' => $c['spc'], ':fp' => $c['fp'],
+        ':name' => $c['name'], ':spc' => $c['spc'], ':country' => isset($c['country']) ? $c['country'] : '',
+        ':fp' => $c['fp'],
         ':com' => $c['comment'], ':conf' => $c['confirmed'], ':now' => $now,
     ));
     return (int)$pdo->lastInsertId();
 }
 
 // Insert one validated DX QSO for the logged-in member.
+// v4.8.0: one shared log - a DX QSO is a qsos row with a
+// country set (and no SPC).
 function fpwas_insert_dx_qso(PDO $pdo, $me, $c) {
     $now = time();
     $stmt = $pdo->prepare(
-        "INSERT INTO dx_qsos (owner_call, owner_fpn, callsign, qso_date, utc, rst_sent, rst_rcvd, khz, band, mode, name, country, fp, comment, confirmed, created_at, updated_at)
-         VALUES (:oc, :of, :call, :d, :u, :rs, :rr, :khz, :band, :mode, :name, :country, :fp, :com, :conf, :now, :now)"
+        "INSERT INTO qsos (owner_call, owner_fpn, callsign, qso_date, utc, rst_sent, rst_rcvd, khz, band, mode, name, spc, country, fp, comment, confirmed, created_at, updated_at)
+         VALUES (:oc, :of, :call, :d, :u, :rs, :rr, :khz, :band, :mode, :name, '', :country, :fp, :com, :conf, :now, :now)"
     );
     $stmt->execute(array(
         ':oc' => $me['call'], ':of' => $me['fpn'], ':call' => $c['callsign'],
@@ -329,6 +350,126 @@ function fpwas_pager_bar($tab, $page, $totalPages, $total, $perPage, $withForm) 
     return $out;
 }
 
+// Unified ADIF import (v4.8.0): one import populates both
+// logs. Each record is mapped once (fpwas_adif_to_unified_qso)
+// and classified by what location it carries: a countable SPC
+// makes it a WAS QSO, a country makes it a DX QSO. A record
+// with both keeps both on the one row, so it counts for both
+// awards. A record with neither location is invalid. QRZ
+// fills a missing location (state first, then country) when
+// QRZ is set up, exactly as the manual forms do. The
+// duplicate check is against the one shared log (same call,
+// date and UTC), so a QSO imported once is never imported
+// again from either tab.
+// $file is the $_FILES['adif'] entry (or null). Returns the
+// result array: total, imported (ids), imported_was,
+// imported_dx, duplicates, invalid, missing_fp (each with
+// 'kind' => 'was'|'dx'), qrz_filled, before_cutoff, error.
+function fpwas_do_adif_import(PDO $pdo, $me, $file) {
+    $result = array(
+        'total' => 0, 'imported' => array(), 'imported_was' => 0, 'imported_dx' => 0,
+        'duplicates' => array(), 'invalid' => array(), 'missing_fp' => array(),
+        'qrz_filled' => 0, 'error' => '',
+        // v4.7.0: imported QSOs dated before the cutoff
+        // (they are logged but do not count).
+        'before_cutoff' => 0,
+    );
+    if (!isset($file) || !is_array($file) || $file['error'] !== UPLOAD_ERR_OK) {
+        $result['error'] = 'No ADIF file was uploaded. Choose a .adi file and try again.';
+        return $result;
+    }
+    if ($file['size'] > 2 * 1024 * 1024) {
+        $result['error'] = 'That file is over the 2 MB limit. Split it and import it in parts.';
+        return $result;
+    }
+    $ext = strtolower(pathinfo(isset($file['name']) ? $file['name'] : '', PATHINFO_EXTENSION));
+    if ($ext !== 'adi') {
+        $result['error'] = 'That does not look like an ADIF file - it must end in .adi';
+        return $result;
+    }
+    $text = file_get_contents($file['tmp_name']);
+    $records = fpwas_parse_adif($text === false ? '' : $text);
+    if (count($records) > 5000) {
+        $result['error'] = 'That file has ' . count($records) . ' records - the limit is 5000 per import. Split it and try again.';
+        return $result;
+    }
+    $result['total'] = count($records);
+    $dup = $pdo->prepare(
+        "SELECT id FROM qsos WHERE owner_call = :oc AND owner_fpn = :of
+         AND callsign = :call AND qso_date = :d AND utc = :u LIMIT 1"
+    );
+    foreach ($records as $rec) {
+        $q = fpwas_adif_to_unified_qso($rec);
+        $rawCall = isset($rec['CALL']) ? fpwas_normalise_callsign($rec['CALL']) : '';
+        // QRZ (v4.6): fill a missing location from the cache
+        // or QRZ before validation. A location the file gave
+        // is never looked up. The state is tried first: a US
+        // callsign's state is the more specific location, so
+        // a record with a country but no state (e.g. a US
+        // record whose file only gave COUNTRY) still gets
+        // its state from QRZ and counts for WAS. Only when
+        // no state can be found is the country filled. An
+        // SPC that is not a US state (e.g. a province) with
+        // no country also tries QRZ for a country.
+        if (trim($q['spc']) === '') {
+            if (fpwas_qrz_fill_qso($pdo, $q, false)) { $result['qrz_filled']++; }
+            if (trim($q['spc']) === '' && trim($q['country']) === '') {
+                if (fpwas_qrz_fill_qso($pdo, $q, true)) { $result['qrz_filled']++; }
+            }
+        } elseif (!fpwas_countable_spc($q['spc']) && trim($q['country']) === '') {
+            if (fpwas_qrz_fill_qso($pdo, $q, true)) { $result['qrz_filled']++; }
+        }
+        // Classify by location: a countable SPC is a WAS
+        // QSO (and keeps any country it also carries), a
+        // country is a DX QSO, neither is invalid.
+        if (fpwas_countable_spc($q['spc'])) {
+            $kind = 'was';
+            list($c, $errs) = fpwas_validate_qso($q);
+        } elseif (trim($q['country']) !== '') {
+            $kind = 'dx';
+            list($c, $errs) = fpwas_validate_dx_qso($q);
+        } else {
+            $result['invalid'][] = array(
+                'call' => $rawCall !== '' ? $rawCall : '(no call)',
+                'reason' => 'No usable state or country - a QSO needs a STATE (WAS) or a COUNTRY (DX).',
+            );
+            continue;
+        }
+        if (!empty($errs)) {
+            $result['invalid'][] = array(
+                'call' => $rawCall !== '' ? $rawCall : '(no call)',
+                'reason' => implode('; ', $errs),
+            );
+            continue;
+        }
+        $dup->execute(array(
+            ':oc' => $me['call'], ':of' => $me['fpn'],
+            ':call' => $c['callsign'], ':d' => $c['qso_date'], ':u' => $c['utc'],
+        ));
+        if ($dup->fetch()) {
+            $result['duplicates'][] = $c['callsign'] . ' ' . $c['qso_date'] . ' ' . $c['utc'];
+            continue;
+        }
+        $id = ($kind === 'was')
+            ? fpwas_insert_qso($pdo, $me, $c)
+            : fpwas_insert_dx_qso($pdo, $me, $c);
+        $result['imported'][] = $id;
+        if ($kind === 'was') { $result['imported_was']++; } else { $result['imported_dx']++; }
+        // v4.7.0: a QSO dated before the cutoff is logged
+        // but does not count.
+        if (!fpwas_counts_from($c['qso_date'])) { $result['before_cutoff']++; }
+        if ($c['fp'] === '') {
+            $result['missing_fp'][] = array(
+                'id' => $id, 'kind' => $kind, 'call' => $c['callsign'],
+                'date' => $c['qso_date'],
+                'spc' => isset($c['spc']) ? $c['spc'] : '',
+                'country' => isset($c['country']) ? $c['country'] : '',
+            );
+        }
+    }
+    return $result;
+}
+
 // ---------------- POST actions ----------------
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // Account actions first (login, logout, request password,
@@ -388,7 +529,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (fpwas_logged_in() && $action === 'delete') {
         $id = (int)(isset($_POST['id']) ? $_POST['id'] : 0);
         $me = fpwas_me();
-        $stmt = $pdo->prepare("DELETE FROM qsos WHERE id = :id AND owner_call = :c AND owner_fpn = :f");
+        // v4.8.0: one shared log - only a row with an SPC is
+        // a WAS QSO, so a DX row id cannot be deleted here.
+        $stmt = $pdo->prepare("DELETE FROM qsos WHERE id = :id AND owner_call = :c AND owner_fpn = :f AND TRIM(spc) <> ''");
         $stmt->execute(array(':id' => $id, ':c' => $me['call'], ':f' => $me['fpn']));
         header('Location: index.php?notice=' . urlencode('QSO deleted.'));
         exit;
@@ -396,8 +539,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // Mass delete: every WAS QSO owned by the logged-in
         // member only. Never touches another member's rows,
         // and never touches applications or certificates.
+        // v4.8.0: one shared log - only rows with an SPC are
+        // WAS QSOs. A row carrying both a state and a
+        // country is one row, so deleting the WAS log
+        // removes it from the DX log too.
         $me = fpwas_me();
-        $stmt = $pdo->prepare("DELETE FROM qsos WHERE owner_call = :c AND owner_fpn = :f");
+        $stmt = $pdo->prepare("DELETE FROM qsos WHERE owner_call = :c AND owner_fpn = :f AND TRIM(spc) <> ''");
         $stmt->execute(array(':c' => $me['call'], ':f' => $me['fpn']));
         header('Location: index.php?notice=' . urlencode('All your WAS QSOs have been deleted.'));
         exit;
@@ -405,78 +552,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $id = (int)(isset($_POST['id']) ? $_POST['id'] : 0);
         $conf = !empty($_POST['confirmed']) ? 1 : 0;
         $me = fpwas_me();
-        $stmt = $pdo->prepare("UPDATE qsos SET confirmed = :conf, updated_at = :now WHERE id = :id AND owner_call = :c AND owner_fpn = :f");
+        $stmt = $pdo->prepare("UPDATE qsos SET confirmed = :conf, updated_at = :now WHERE id = :id AND owner_call = :c AND owner_fpn = :f AND TRIM(spc) <> ''");
         $stmt->execute(array(':conf' => $conf, ':now' => time(), ':id' => $id, ':c' => $me['call'], ':f' => $me['fpn']));
         header('Location: index.php');
         exit;
     } elseif (fpwas_logged_in() && $action === 'import_adif') {
-        $me = fpwas_me();
-        $result = array(
-            'total' => 0, 'imported' => array(), 'duplicates' => array(),
-            'invalid' => array(), 'missing_fp' => array(), 'qrz_filled' => 0, 'error' => '',
-            // v4.7.0: imported QSOs dated before the cutoff
-            // (they are logged but do not count).
-            'before_cutoff' => 0,
-        );
-        if (!isset($_FILES['adif']) || !is_array($_FILES['adif']) || $_FILES['adif']['error'] !== UPLOAD_ERR_OK) {
-            $result['error'] = 'No ADIF file was uploaded. Choose a .adi file and try again.';
-        } elseif ($_FILES['adif']['size'] > 2 * 1024 * 1024) {
-            $result['error'] = 'That file is over the 2 MB limit. Split it and import it in parts.';
-        } else {
-            $ext = strtolower(pathinfo(isset($_FILES['adif']['name']) ? $_FILES['adif']['name'] : '', PATHINFO_EXTENSION));
-            if ($ext !== 'adi') {
-                $result['error'] = 'That does not look like an ADIF file - it must end in .adi';
-            } else {
-                $text = file_get_contents($_FILES['adif']['tmp_name']);
-                $records = fpwas_parse_adif($text === false ? '' : $text);
-                if (count($records) > 5000) {
-                    $result['error'] = 'That file has ' . count($records) . ' records - the limit is 5000 per import. Split it and try again.';
-                } else {
-                    $result['total'] = count($records);
-                    $dup = $pdo->prepare(
-                        "SELECT id FROM qsos WHERE owner_call = :oc AND owner_fpn = :of
-                         AND callsign = :call AND qso_date = :d AND utc = :u LIMIT 1"
-                    );
-                    foreach ($records as $rec) {
-                        $q = fpwas_adif_to_qso($rec);
-                        $rawCall = isset($rec['CALL']) ? fpwas_normalise_callsign($rec['CALL']) : '';
-                        // QRZ (v4.6): fill a missing STATE from the
-                        // cache or QRZ before validation. A STATE the
-                        // file gave is never looked up; when QRZ
-                        // cannot fill it the record still fails with
-                        // the usual SPC error below.
-                        if (fpwas_qrz_fill_qso($pdo, $q, false)) { $result['qrz_filled']++; }
-                        list($c, $errs) = fpwas_validate_qso($q);
-                        if (!empty($errs)) {
-                            $result['invalid'][] = array(
-                                'call' => $rawCall !== '' ? $rawCall : '(no call)',
-                                'reason' => implode('; ', $errs),
-                            );
-                            continue;
-                        }
-                        $dup->execute(array(
-                            ':oc' => $me['call'], ':of' => $me['fpn'],
-                            ':call' => $c['callsign'], ':d' => $c['qso_date'], ':u' => $c['utc'],
-                        ));
-                        if ($dup->fetch()) {
-                            $result['duplicates'][] = $c['callsign'] . ' ' . $c['qso_date'] . ' ' . $c['utc'];
-                            continue;
-                        }
-                        $id = fpwas_insert_qso($pdo, $me, $c);
-                        $result['imported'][] = $id;
-                        // v4.7.0: a QSO dated before the
-                        // cutoff is logged but does not count.
-                        if (!fpwas_counts_from($c['qso_date'])) { $result['before_cutoff']++; }
-                        if ($c['fp'] === '') {
-                            $result['missing_fp'][] = array(
-                                'id' => $id, 'call' => $c['callsign'],
-                                'date' => $c['qso_date'], 'spc' => $c['spc'],
-                            );
-                        }
-                    }
-                }
-            }
-        }
+        // v4.8.0: one shared log - a single import fills
+        // both WAS and DX (see fpwas_do_adif_import).
+        $result = fpwas_do_adif_import($pdo, fpwas_me(), isset($_FILES['adif']) ? $_FILES['adif'] : null);
         $_SESSION['fpwas_import'] = $result;
         header('Location: index.php?subtab=adif');
         exit;
@@ -596,7 +679,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (fpwas_logged_in() && $action === 'dx_edit_save') {
         $id = (int)(isset($_POST['id']) ? $_POST['id'] : 0);
         $me = fpwas_me();
-        $own = $pdo->prepare("SELECT id FROM dx_qsos WHERE id = :id AND owner_call = :c AND owner_fpn = :f");
+        // v4.8.0: one shared log - only a row with a country
+        // is a DX QSO, so a WAS row id cannot be edited here.
+        $own = $pdo->prepare("SELECT id FROM qsos WHERE id = :id AND owner_call = :c AND owner_fpn = :f AND TRIM(country) <> ''");
         $own->execute(array(':id' => $id, ':c' => $me['call'], ':f' => $me['fpn']));
         if (!$own->fetch()) {
             $errors[] = 'That DX QSO is not yours to edit.';
@@ -608,8 +693,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             list($c, $errs) = fpwas_validate_dx_qso($in);
             $errors = array_merge($errors, $errs);
             if (empty($errs)) {
+                // v4.8.0: the UPDATE sets country but not spc,
+                // so a row carrying both keeps its state.
                 $stmt = $pdo->prepare(
-                    "UPDATE dx_qsos SET callsign = :call, qso_date = :d, utc = :u, rst_sent = :rs,
+                    "UPDATE qsos SET callsign = :call, qso_date = :d, utc = :u, rst_sent = :rs,
                      rst_rcvd = :rr, khz = :khz, band = :band, mode = :mode, name = :name, country = :country,
                      fp = :fp, comment = :com, confirmed = :conf, updated_at = :now WHERE id = :id"
                 );
@@ -627,7 +714,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (fpwas_logged_in() && $action === 'dx_delete') {
         $id = (int)(isset($_POST['id']) ? $_POST['id'] : 0);
         $me = fpwas_me();
-        $stmt = $pdo->prepare("DELETE FROM dx_qsos WHERE id = :id AND owner_call = :c AND owner_fpn = :f");
+        // v4.8.0: one shared log - only a row with a country
+        // is a DX QSO, so a WAS row id cannot be deleted here.
+        $stmt = $pdo->prepare("DELETE FROM qsos WHERE id = :id AND owner_call = :c AND owner_fpn = :f AND TRIM(country) <> ''");
         $stmt->execute(array(':id' => $id, ':c' => $me['call'], ':f' => $me['fpn']));
         header('Location: index.php?tab=dx&notice=' . urlencode('DX QSO deleted.'));
         exit;
@@ -635,8 +724,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // Mass delete: every DX QSO owned by the logged-in
         // member only. Never touches another member's rows,
         // the WAS log, or applications or certificates.
+        // v4.8.0: one shared log - only rows with a country
+        // are DX QSOs. A row carrying both a state and a
+        // country is one row, so deleting the DX log
+        // removes it from the WAS log too.
         $me = fpwas_me();
-        $stmt = $pdo->prepare("DELETE FROM dx_qsos WHERE owner_call = :c AND owner_fpn = :f");
+        $stmt = $pdo->prepare("DELETE FROM qsos WHERE owner_call = :c AND owner_fpn = :f AND TRIM(country) <> ''");
         $stmt->execute(array(':c' => $me['call'], ':f' => $me['fpn']));
         header('Location: index.php?tab=dx&notice=' . urlencode('All your DX QSOs have been deleted.'));
         exit;
@@ -644,76 +737,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $id = (int)(isset($_POST['id']) ? $_POST['id'] : 0);
         $conf = !empty($_POST['confirmed']) ? 1 : 0;
         $me = fpwas_me();
-        $stmt = $pdo->prepare("UPDATE dx_qsos SET confirmed = :conf, updated_at = :now WHERE id = :id AND owner_call = :c AND owner_fpn = :f");
+        $stmt = $pdo->prepare("UPDATE qsos SET confirmed = :conf, updated_at = :now WHERE id = :id AND owner_call = :c AND owner_fpn = :f AND TRIM(country) <> ''");
         $stmt->execute(array(':conf' => $conf, ':now' => time(), ':id' => $id, ':c' => $me['call'], ':f' => $me['fpn']));
         header('Location: index.php?tab=dx');
         exit;
     } elseif (fpwas_logged_in() && $action === 'dx_import_adif') {
-        $me = fpwas_me();
-        $result = array(
-            'total' => 0, 'imported' => array(), 'duplicates' => array(),
-            'invalid' => array(), 'missing_fp' => array(), 'qrz_filled' => 0, 'error' => '',
-            // v4.7.0: imported QSOs dated before the cutoff
-            // (they are logged but do not count).
-            'before_cutoff' => 0,
-        );
-        if (!isset($_FILES['adif']) || !is_array($_FILES['adif']) || $_FILES['adif']['error'] !== UPLOAD_ERR_OK) {
-            $result['error'] = 'No ADIF file was uploaded. Choose a .adi file and try again.';
-        } elseif ($_FILES['adif']['size'] > 2 * 1024 * 1024) {
-            $result['error'] = 'That file is over the 2 MB limit. Split it and import it in parts.';
-        } else {
-            $ext = strtolower(pathinfo(isset($_FILES['adif']['name']) ? $_FILES['adif']['name'] : '', PATHINFO_EXTENSION));
-            if ($ext !== 'adi') {
-                $result['error'] = 'That does not look like an ADIF file - it must end in .adi';
-            } else {
-                $text = file_get_contents($_FILES['adif']['tmp_name']);
-                $records = fpwas_parse_adif($text === false ? '' : $text);
-                if (count($records) > 5000) {
-                    $result['error'] = 'That file has ' . count($records) . ' records - the limit is 5000 per import. Split it and try again.';
-                } else {
-                    $result['total'] = count($records);
-                    $dup = $pdo->prepare(
-                        "SELECT id FROM dx_qsos WHERE owner_call = :oc AND owner_fpn = :of
-                         AND callsign = :call AND qso_date = :d AND utc = :u LIMIT 1"
-                    );
-                    foreach ($records as $rec) {
-                        $q = fpwas_adif_to_dx_qso($rec);
-                        $rawCall = isset($rec['CALL']) ? fpwas_normalise_callsign($rec['CALL']) : '';
-                        // QRZ (v4.6): fill a missing COUNTRY from the
-                        // cache or QRZ before validation, as for WAS
-                        // above.
-                        if (fpwas_qrz_fill_qso($pdo, $q, true)) { $result['qrz_filled']++; }
-                        list($c, $errs) = fpwas_validate_dx_qso($q);
-                        if (!empty($errs)) {
-                            $result['invalid'][] = array(
-                                'call' => $rawCall !== '' ? $rawCall : '(no call)',
-                                'reason' => implode('; ', $errs),
-                            );
-                            continue;
-                        }
-                        $dup->execute(array(
-                            ':oc' => $me['call'], ':of' => $me['fpn'],
-                            ':call' => $c['callsign'], ':d' => $c['qso_date'], ':u' => $c['utc'],
-                        ));
-                        if ($dup->fetch()) {
-                            $result['duplicates'][] = $c['callsign'] . ' ' . $c['qso_date'] . ' ' . $c['utc'];
-                            continue;
-                        }
-                        $id = fpwas_insert_dx_qso($pdo, $me, $c);
-                        $result['imported'][] = $id;
-                        // v4.7.0: a QSO dated before the
-                        // cutoff is logged but does not count.
-                        if (!fpwas_counts_from($c['qso_date'])) { $result['before_cutoff']++; }
-                        if ($c['fp'] === '') {
-                            $result['missing_fp'][] = array(
-                                'id' => $id, 'call' => $c['callsign'],
-                                'date' => $c['qso_date'], 'country' => $c['country'],
-                            );
-                        }
-                    }
-                }
-            }
-        }
+        // v4.8.0: one shared log - the same unified import
+        // as the WAS tab (one file populates both logs).
+        $result = fpwas_do_adif_import($pdo, fpwas_me(), isset($_FILES['adif']) ? $_FILES['adif'] : null);
         $_SESSION['fpwas_dx_import'] = $result;
         header('Location: index.php?tab=dx&subtab=adif');
         exit;
@@ -885,6 +916,8 @@ $page = isset($_GET['page']) ? max(1, (int)$_GET['page']) : 1;
 // ADIF export (GET): the logged-in member's whole log as a
 // .adi download. FP# goes into COMMENT as "FP#-1234" so it
 // round-trips through the import; Conf becomes QSL_RCVD.
+// v4.8.0: one shared log - the WAS export is the qsos rows
+// with an SPC set.
 if (isset($_GET['action']) && $_GET['action'] === 'export_adif') {
     if (!fpwas_logged_in()) {
         header('Location: index.php');
@@ -893,6 +926,7 @@ if (isset($_GET['action']) && $_GET['action'] === 'export_adif') {
     $me = fpwas_me();
     $stmt = $pdo->prepare(
         "SELECT * FROM qsos WHERE owner_call = :c AND owner_fpn = :f
+         AND TRIM(spc) <> ''
          ORDER BY qso_date ASC, utc ASC, id ASC"
     );
     $stmt->execute(array(':c' => $me['call'], ':f' => $me['fpn']));
@@ -916,6 +950,12 @@ if (isset($_GET['action']) && $_GET['action'] === 'export_adif') {
             'NAME'     => fpwas_adif_value($r['name']),
             'STATE'    => $r['spc'],
         );
+        // v4.8.0: one shared log - a row may also carry a
+        // country (it counts for DX too); write it so the
+        // export round-trips through the unified import.
+        if (trim((string)$r['country']) !== '') {
+            $fields['COUNTRY'] = fpwas_adif_value($r['country']);
+        }
         // v4.5: Band is the required field; exact frequency is
         // optional. BAND is always written; FREQ only when a
         // frequency was logged (a blank kHz used to export as
@@ -948,6 +988,10 @@ if (isset($_GET['action']) && $_GET['action'] === 'export_adif') {
 // COMMENT as "FP#-1234" so it round-trips through the DX
 // import, and Conf becomes QSL_RCVD. No STATE field - DX
 // means outside the US and Canada.
+// v4.8.0: one shared log - the DX log is the qsos rows with
+// a country set. A row may also carry a state (it counts
+// for WAS too); STATE is written then, so the export
+// round-trips through the unified import.
 if (isset($_GET['action']) && $_GET['action'] === 'export_dx_adif') {
     if (!fpwas_logged_in()) {
         header('Location: index.php');
@@ -955,7 +999,8 @@ if (isset($_GET['action']) && $_GET['action'] === 'export_dx_adif') {
     }
     $me = fpwas_me();
     $stmt = $pdo->prepare(
-        "SELECT * FROM dx_qsos WHERE owner_call = :c AND owner_fpn = :f
+        "SELECT * FROM qsos WHERE owner_call = :c AND owner_fpn = :f
+         AND TRIM(country) <> ''
          ORDER BY qso_date ASC, utc ASC, id ASC"
     );
     $stmt->execute(array(':c' => $me['call'], ':f' => $me['fpn']));
@@ -979,6 +1024,11 @@ if (isset($_GET['action']) && $_GET['action'] === 'export_dx_adif') {
             'NAME'     => fpwas_adif_value($r['name']),
             'COUNTRY'  => fpwas_adif_value($r['country']),
         );
+        // v4.8.0: a row may also carry a state (it counts
+        // for WAS too); write it so the export round-trips.
+        if (trim((string)$r['spc']) !== '') {
+            $fields['STATE'] = $r['spc'];
+        }
         // v4.5: Band is the required field; exact frequency is
         // optional. BAND is always written; FREQ only when a
         // frequency was logged.
@@ -1077,9 +1127,24 @@ $dxNextLevelYear = null;
 $myYearDxApp = null;
 $myYearSdAwards = array();
 if ($me) {
-    $stmt = $pdo->prepare("SELECT * FROM qsos WHERE owner_call = :c AND owner_fpn = :f ORDER BY qso_date DESC, utc DESC, id DESC");
+    // v4.8.0: one shared log - the WAS logbook is the qsos
+    // rows with an SPC set. A row with a country but no
+    // state is a DX QSO and does not belong here.
+    $stmt = $pdo->prepare("SELECT * FROM qsos WHERE owner_call = :c AND owner_fpn = :f AND TRIM(spc) <> '' ORDER BY qso_date DESC, utc DESC, id DESC");
     $stmt->execute(array(':c' => $me['call'], ':f' => $me['fpn']));
     $qsos = $stmt->fetchAll();
+    // v4.8.0: the "no usable state" notes below need a
+    // wider set than the logbook: a row with neither a
+    // state nor a country was logged but cannot count for
+    // either award, and the note must say so - it must not
+    // vanish from the count just because the logbook only
+    // shows rows with a state. So the notes count the rows
+    // with a state set plus the rows with no country at
+    // all; a DX-only row (country set, no state) belongs
+    // in the DX note, not here.
+    $stmt = $pdo->prepare("SELECT * FROM qsos WHERE owner_call = :c AND owner_fpn = :f AND (TRIM(spc) <> '' OR TRIM(country) = '')");
+    $stmt->execute(array(':c' => $me['call'], ':f' => $me['fpn']));
+    $qsosWasNote = $stmt->fetchAll();
     // v4.7.4 pagination: the full $qsos array stays, because the yearly
     // notes below loop over it; the table shows one page sliced from it.
     $qsoTotal = count($qsos);
@@ -1098,12 +1163,20 @@ if ($me) {
         // v4.7.4: fetch the edit row by id directly (owner-checked) so
         // editing works even when the QSO is not on the current page.
         $id = (int)$_GET['edit'];
-        $stmt = $pdo->prepare("SELECT * FROM qsos WHERE id = :id AND owner_call = :c AND owner_fpn = :f LIMIT 1");
+        // v4.8.0: one shared log - only a row with an SPC
+        // is a WAS QSO.
+        $stmt = $pdo->prepare("SELECT * FROM qsos WHERE id = :id AND owner_call = :c AND owner_fpn = :f AND TRIM(spc) <> '' LIMIT 1");
         $stmt->execute(array(':id' => $id, ':c' => $me['call'], ':f' => $me['fpn']));
         $editRow = $stmt->fetch();
         if (!$editRow) $editRow = null;
     }
-    $stmt = $pdo->prepare("SELECT * FROM dx_qsos WHERE owner_call = :c AND owner_fpn = :f ORDER BY qso_date DESC, utc DESC, id DESC");
+    // v4.8.0: one shared log - the DX logbook is the qsos
+    // rows with a country set. A row with a state but no
+    // country is a WAS QSO and does not belong here. The
+    // full array also feeds the yearly notes below, which
+    // count the DX QSOs in the selected year and the ones
+    // with no usable country.
+    $stmt = $pdo->prepare("SELECT * FROM qsos WHERE owner_call = :c AND owner_fpn = :f AND TRIM(country) <> '' ORDER BY qso_date DESC, utc DESC, id DESC");
     $stmt->execute(array(':c' => $me['call'], ':f' => $me['fpn']));
     $dxQsos = $stmt->fetchAll();
     // v4.7.4 pagination: same as the WAS log - the full array stays for
@@ -1176,7 +1249,7 @@ if ($me) {
     // Same for the standard award: QSOs on/after the
     // cutoff with no usable state cannot count either.
     $yearQsoTotal = 0; $yearQsoNoSpc = 0;
-    foreach ($qsos as $q) {
+    foreach ($qsosWasNote as $q) {
         $d = trim((string)$q['qso_date']);
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $d)) { continue; }
         if ((int)substr($d, 0, 4) !== $selYear) { continue; }
@@ -1192,7 +1265,7 @@ if ($me) {
         if (fpwas_dx_norm_country($q['country']) === '') { $yearDxQsoNoCountry++; }
     }
     $stdQsoNoSpc = 0;
-    foreach ($qsos as $q) {
+    foreach ($qsosWasNote as $q) {
         if (fpwas_counts_from($q['qso_date']) && !fpwas_countable_spc($q['spc'])) { $stdQsoNoSpc++; }
     }
     // CONUS mini award (v4.7.0): auto-issued at 48/48, so
@@ -1208,7 +1281,9 @@ if ($me) {
         // v4.7.4: fetch the edit row by id directly (owner-checked) so
         // editing works even when the QSO is not on the current page.
         $id = (int)$_GET['dx_edit'];
-        $stmt = $pdo->prepare("SELECT * FROM dx_qsos WHERE id = :id AND owner_call = :c AND owner_fpn = :f LIMIT 1");
+        // v4.8.0: one shared log - only a row with a
+        // country is a DX QSO.
+        $stmt = $pdo->prepare("SELECT * FROM qsos WHERE id = :id AND owner_call = :c AND owner_fpn = :f AND TRIM(country) <> '' LIMIT 1");
         $stmt->execute(array(':id' => $id, ':c' => $me['call'], ':f' => $me['fpn']));
         $dxEditRow = $stmt->fetch();
         if (!$dxEditRow) $dxEditRow = null;
@@ -1667,7 +1742,7 @@ $yearConusHolders = $pdo->query(
   <div class="subtab-panel" id="subtab-was-adif" data-subtab="adif" role="tabpanel"<?php echo $activeSubtab === 'adif' ? '' : ' hidden'; ?>>
 
   <h3>Import ADIF</h3>
-  <p>Log elsewhere? Upload an .adi file from your logger (up to 2 MB, 5000 QSOs per import). CALL, date, time, RSTs, band (or frequency), mode, name, state and comment are imported. The band is required &mdash; a record with a BAND field uses it, otherwise the band is worked out from FREQ, and a record with neither is skipped. The exact frequency is optional. A QSO already in your log (same call, date and UTC) is skipped as a duplicate. Records that fail the same checks as a manual entry are skipped and listed. If a record has no FP number it is still imported and it counts &mdash; edit it afterwards to add the FP# so it also counts toward the Golden Pig. If a record has no STATE, the state is looked up on QRZ when QRZ is set up (the lookup checks an internal cache first, and a state the file gives is never looked up). This import touches only your WAS log, never the DX log.</p>
+  <p>Log elsewhere? Upload an .adi file from your logger (up to 2 MB, 5000 QSOs per import). CALL, date, time, RSTs, band (or frequency), mode, name, state, country and comment are imported. The band is required &mdash; a record with a BAND field uses it, otherwise the band is worked out from FREQ, and a record with neither is skipped. The exact frequency is optional. One import fills both logs: a record with a state goes into your WAS log, a record with a country goes into your DX log, and a record with both counts for both awards &mdash; you never need to import the same file twice. A QSO already in your log (same call, date and UTC) is skipped as a duplicate. Records that fail the same checks as a manual entry are skipped and listed. If a record has no FP number it is still imported and it counts &mdash; edit it afterwards to add the FP# so it also counts toward the Golden Pig or Sky Dancers. If a record has no state or country, the location is looked up on QRZ when QRZ is set up (the lookup checks an internal cache first, and a state or country the file gives is never looked up).</p>
   <form method="post" action="index.php" enctype="multipart/form-data" class="import-form">
     <input type="hidden" name="action" value="import_adif">
     <label>ADIF file (.adi) <input name="adif" type="file" accept=".adi" required></label>
@@ -1677,11 +1752,11 @@ $yearConusHolders = $pdo->query(
   <?php if ($importResult): ?>
     <div class="notice box">
       <p><strong>ADIF import:</strong>
-      <?php echo (int)count($importResult['imported']); ?> imported,
+      <?php echo (int)count($importResult['imported']); ?> imported (<?php echo (int)$importResult['imported_was']; ?> WAS, <?php echo (int)$importResult['imported_dx']; ?> DX),
       <?php echo (int)count($importResult['duplicates']); ?> duplicates skipped,
       <?php echo (int)count($importResult['invalid']); ?> invalid skipped,
       <?php echo (int)count($importResult['missing_fp']); ?> imported without an FP number.
-      <?php if (!empty($importResult['qrz_filled'])): ?> <?php echo (int)$importResult['qrz_filled']; ?> states filled in from QRZ.<?php endif; ?>
+      <?php if (!empty($importResult['qrz_filled'])): ?> <?php echo (int)$importResult['qrz_filled']; ?> locations filled in from QRZ.<?php endif; ?>
       <?php if (!empty($importResult['before_cutoff'])): ?> <?php echo (int)$importResult['before_cutoff']; ?> imported QSO(s) are dated before 8 December 2026 and do not count toward the award.<?php endif; ?>
       <?php if ($importResult['error'] !== ''): ?> <?php echo fpwas_esc($importResult['error']); ?><?php endif; ?>
       </p>
@@ -1700,7 +1775,7 @@ $yearConusHolders = $pdo->query(
         <p><strong>Imported without an FP number</strong> &mdash; click Edit to add the FP#:</p>
         <ul>
           <?php foreach ($importResult['missing_fp'] as $mf): ?>
-          <li><?php echo fpwas_esc($mf['call']); ?>, <?php echo fpwas_esc($mf['date']); ?>, <?php echo fpwas_esc($mf['spc']); ?> &mdash; <a href="index.php?edit=<?php echo (int)$mf['id']; ?>">Edit</a></li>
+          <li><?php echo fpwas_esc($mf['call']); ?>, <?php echo fpwas_esc($mf['date']); ?>, <?php echo fpwas_esc(trim((string)$mf['spc']) !== '' ? $mf['spc'] : $mf['country']); ?> &mdash; <?php if ($mf['kind'] === 'dx'): ?><a href="index.php?tab=dx&amp;dx_edit=<?php echo (int)$mf['id']; ?>">Edit</a><?php else: ?><a href="index.php?edit=<?php echo (int)$mf['id']; ?>">Edit</a><?php endif; ?></li>
           <?php endforeach; ?>
         </ul>
       <?php endif; ?>
@@ -1959,7 +2034,7 @@ $yearConusHolders = $pdo->query(
   <div class="subtab-panel" id="subtab-dx-adif" data-subtab="adif" role="tabpanel"<?php echo $activeSubtab === 'adif' ? '' : ' hidden'; ?>>
 
   <h3>Import DX ADIF</h3>
-  <p>Log DX elsewhere? Upload an .adi file from your logger (up to 2 MB, 5000 QSOs per import). CALL, date, time, RSTs, band (or frequency), mode, name, COUNTRY (or DXCC) and comment are imported. The band is required &mdash; a record with a BAND field uses it, otherwise the band is worked out from FREQ, and a record with neither is skipped. The exact frequency is optional. A QSO already in your DX log (same call, date and UTC) is skipped as a duplicate. Records that fail the same checks as a manual entry are skipped and listed. If a record has no FP number it is still imported and it counts &mdash; edit it afterwards to add the FP# so it also counts toward Sky Dancers. If a record has no COUNTRY, the country is looked up on QRZ when QRZ is set up (the lookup checks an internal cache first, and a country the file gives is never looked up). This import touches only your DX log, never the WAS log.</p>
+  <p>Log DX elsewhere? Upload an .adi file from your logger (up to 2 MB, 5000 QSOs per import). CALL, date, time, RSTs, band (or frequency), mode, name, COUNTRY (or DXCC), state and comment are imported. The band is required &mdash; a record with a BAND field uses it, otherwise the band is worked out from FREQ, and a record with neither is skipped. The exact frequency is optional. One import fills both logs: a record with a country goes into your DX log, a record with a state goes into your WAS log, and a record with both counts for both awards &mdash; you never need to import the same file twice. A QSO already in your log (same call, date and UTC) is skipped as a duplicate. Records that fail the same checks as a manual entry are skipped and listed. If a record has no FP number it is still imported and it counts &mdash; edit it afterwards to add the FP# so it also counts toward Sky Dancers or the Golden Pig. If a record has no state or country, the location is looked up on QRZ when QRZ is set up (the lookup checks an internal cache first, and a state or country the file gives is never looked up).</p>
   <form method="post" action="index.php" enctype="multipart/form-data" class="import-form">
     <input type="hidden" name="action" value="dx_import_adif">
     <label>ADIF file (.adi) <input name="adif" type="file" accept=".adi" required></label>
@@ -1969,11 +2044,11 @@ $yearConusHolders = $pdo->query(
   <?php if ($dxImportResult): ?>
     <div class="notice box">
       <p><strong>DX ADIF import:</strong>
-      <?php echo (int)count($dxImportResult['imported']); ?> imported,
+      <?php echo (int)count($dxImportResult['imported']); ?> imported (<?php echo (int)$dxImportResult['imported_was']; ?> WAS, <?php echo (int)$dxImportResult['imported_dx']; ?> DX),
       <?php echo (int)count($dxImportResult['duplicates']); ?> duplicates skipped,
       <?php echo (int)count($dxImportResult['invalid']); ?> invalid skipped,
       <?php echo (int)count($dxImportResult['missing_fp']); ?> imported without an FP number.
-      <?php if (!empty($dxImportResult['qrz_filled'])): ?> <?php echo (int)$dxImportResult['qrz_filled']; ?> countries filled in from QRZ.<?php endif; ?>
+      <?php if (!empty($dxImportResult['qrz_filled'])): ?> <?php echo (int)$dxImportResult['qrz_filled']; ?> locations filled in from QRZ.<?php endif; ?>
       <?php if (!empty($dxImportResult['before_cutoff'])): ?> <?php echo (int)$dxImportResult['before_cutoff']; ?> imported QSO(s) are dated before 8 December 2026 and do not count toward the award.<?php endif; ?>
       <?php if ($dxImportResult['error'] !== ''): ?> <?php echo fpwas_esc($dxImportResult['error']); ?><?php endif; ?>
       </p>
@@ -1992,7 +2067,7 @@ $yearConusHolders = $pdo->query(
         <p><strong>Imported without an FP number</strong> &mdash; click Edit to add the FP#:</p>
         <ul>
           <?php foreach ($dxImportResult['missing_fp'] as $mf): ?>
-          <li><?php echo fpwas_esc($mf['call']); ?>, <?php echo fpwas_esc($mf['date']); ?>, <?php echo fpwas_esc($mf['country']); ?> &mdash; <a href="index.php?tab=dx&amp;dx_edit=<?php echo (int)$mf['id']; ?>">Edit</a></li>
+          <li><?php echo fpwas_esc($mf['call']); ?>, <?php echo fpwas_esc($mf['date']); ?>, <?php echo fpwas_esc(trim((string)$mf['country']) !== '' ? $mf['country'] : $mf['spc']); ?> &mdash; <?php if ($mf['kind'] === 'dx'): ?><a href="index.php?tab=dx&amp;dx_edit=<?php echo (int)$mf['id']; ?>">Edit</a><?php else: ?><a href="index.php?edit=<?php echo (int)$mf['id']; ?>">Edit</a><?php endif; ?></li>
           <?php endforeach; ?>
         </ul>
       <?php endif; ?>

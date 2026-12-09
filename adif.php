@@ -112,9 +112,14 @@ function fpwas_adif_mode($mode, $submode, &$note) {
     return 'Digital';
 }
 
-// Map one parsed ADIF record onto logbook QSO fields.
-// Returns array($qso, $note) where $qso has the same keys
-// fpwas_validate_qso() expects, plus 'confirmed'.
+// Map one parsed ADIF record onto the unified logbook's
+// QSO fields (v4.8.0: one shared log). Returns array($qso,
+// $note) where $qso has the keys both validators expect:
+// 'spc' from STATE and 'country' from COUNTRY (or DXCC).
+// A record is a WAS QSO when it has a countable SPC, a DX
+// QSO when it has a country, and invalid when it has
+// neither (the importer classifies it). The other fields
+// are the same as before:
 // - BAND is read when present; otherwise the band is worked
 //   out from FREQ. FREQ (MHz) becomes KHz (x1000, decimals
 //   kept); when FREQ is missing the kHz stays blank. Band
@@ -128,7 +133,7 @@ function fpwas_adif_mode($mode, $submode, &$note) {
 // - QSL_RCVD=Y marks the QSO confirmed.
 // - A missing RST defaults to 599 and is noted in the
 //   comment, so the record is not silently invented.
-function fpwas_adif_to_qso($rec) {
+function fpwas_adif_to_unified_qso($rec) {
     $q = array();
     $notes = array();
 
@@ -182,6 +187,7 @@ function fpwas_adif_to_qso($rec) {
 
     $q['name'] = isset($rec['NAME']) ? $rec['NAME'] : '';
     $q['spc'] = isset($rec['STATE']) ? $rec['STATE'] : '';
+    $q['country'] = isset($rec['COUNTRY']) ? $rec['COUNTRY'] : (isset($rec['DXCC']) ? $rec['DXCC'] : '');
     $q['comment'] = isset($rec['COMMENT']) ? $rec['COMMENT'] : '';
 
     $q['fp'] = fpwas_adif_fp($rec);
@@ -194,75 +200,20 @@ function fpwas_adif_to_qso($rec) {
     return $q;
 }
 
+// Map one parsed ADIF record onto logbook QSO fields.
+// Kept for compatibility (tests and the WAS import used
+// it): it is the unified mapper above, and a WAS record
+// is the one with a countable SPC. The returned array also
+// carries 'country', which fpwas_validate_qso() ignores.
+function fpwas_adif_to_qso($rec) {
+    return fpwas_adif_to_unified_qso($rec);
+}
+
 // Map one parsed ADIF record onto DX logbook QSO fields.
-// Same as fpwas_adif_to_qso, but for the DX Award: the
-// Country comes from COUNTRY (or DXCC), and there is no
-// STATE/SPC - DX means outside the US and Canada. FP# is
-// read from COMMENT the same way (fpwas_adif_fp). Returns
-// array($qso, $note) with the keys fpwas_validate_dx_qso()
-// expects, plus 'confirmed'.
+// Kept for compatibility: it is the unified mapper above,
+// and a DX record is the one with a country. The returned
+// array also carries 'spc', which fpwas_validate_dx_qso()
+// ignores.
 function fpwas_adif_to_dx_qso($rec) {
-    $q = array();
-    $notes = array();
-
-    $q['callsign'] = isset($rec['CALL']) ? $rec['CALL'] : '';
-
-    $d = isset($rec['QSO_DATE']) ? preg_replace('/\D/', '', $rec['QSO_DATE']) : '';
-    if (preg_match('/^(\d{4})(\d{2})(\d{2})$/', $d, $mm)) {
-        $q['qso_date'] = $mm[1] . '-' . $mm[2] . '-' . $mm[3];
-    } else {
-        $q['qso_date'] = $d;
-    }
-
-    $t = isset($rec['TIME_ON']) ? preg_replace('/\D/', '', $rec['TIME_ON']) : '';
-    $q['utc'] = substr($t, 0, 4);
-
-    foreach (array('rst_sent' => 'RST_SENT', 'rst_rcvd' => 'RST_RCVD') as $k => $f) {
-        if (isset($rec[$f]) && trim($rec[$f]) !== '') {
-            $q[$k] = $rec[$f];
-        } else {
-            $q[$k] = '599';
-            $notes[] = ($k === 'rst_sent' ? 'Sent RST' : 'Rcvd RST') . ' not in ADIF, set to 599';
-        }
-    }
-
-    // v4.5: Band is the required field; exact frequency is
-    // optional. BAND is read when present ('40m'/'40M' both
-    // become '40M'); otherwise the band is worked out from
-    // FREQ. FREQ (MHz) becomes KHz (x1000, decimals kept);
-    // when FREQ is missing the kHz stays blank and the band
-    // must come from BAND.
-    $freq = isset($rec['FREQ']) ? (float)$rec['FREQ'] : 0;
-    if ($freq > 0) {
-        $q['khz'] = rtrim(rtrim(number_format($freq * 1000, 4, '.', ''), '0'), '.');
-    } else {
-        $q['khz'] = '';
-    }
-    $q['band'] = fpwas_normalise_band(isset($rec['BAND']) ? $rec['BAND'] : '');
-    if ($q['band'] === '' && $q['khz'] !== '') {
-        $q['band'] = fpwas_band_from_khz($q['khz']);
-    }
-
-    $modeNote = '';
-    $q['mode'] = fpwas_adif_mode(
-        isset($rec['MODE']) ? $rec['MODE'] : '',
-        isset($rec['SUBMODE']) ? $rec['SUBMODE'] : '',
-        $modeNote
-    );
-    if ($modeNote !== '') {
-        $notes[] = $modeNote;
-    }
-
-    $q['name'] = isset($rec['NAME']) ? $rec['NAME'] : '';
-    $q['country'] = isset($rec['COUNTRY']) ? $rec['COUNTRY'] : (isset($rec['DXCC']) ? $rec['DXCC'] : '');
-    $q['comment'] = isset($rec['COMMENT']) ? $rec['COMMENT'] : '';
-
-    $q['fp'] = fpwas_adif_fp($rec);
-
-    $q['confirmed'] = (!empty($rec['QSL_RCVD']) && strtoupper(trim($rec['QSL_RCVD'])) === 'Y') ? 1 : 0;
-
-    if (!empty($notes)) {
-        $q['comment'] = trim($q['comment'] . ($q['comment'] !== '' ? ' ' : '') . '[' . implode('; ', $notes) . ']');
-    }
-    return $q;
+    return fpwas_adif_to_unified_qso($rec);
 }

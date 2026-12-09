@@ -2,6 +2,15 @@
 // ============================================================
 // Flying Pigs Worked All States (WAS) Award - configuration
 // Edit the values in this file to suit your hosting.
+// Version 4.8.0: the WAS and DX logs are one shared log.
+// One `qsos` table carries both `spc` and `country`; the
+// WAS logbook shows the rows with a state, the DX logbook
+// the rows with a country, and a row with both counts for
+// both awards. One ADIF import fills both logs, so a file
+// is never imported twice. Existing DX QSOs are merged
+// into the shared log on first load (duplicates removed,
+// application snapshots remapped). Counting, the cutoff
+// and the yearly awards are unchanged.
 // Version 4.7.4: the logbook Comment column collapses to a
 // "View" button that reveals the comment on click/tap, and
 // the WAS and DX logbooks paginate (10/25/50/100/All rows per
@@ -209,7 +218,7 @@ if (!defined('FPWAS_QRZ_PASSWORD')) { define('FPWAS_QRZ_PASSWORD', ''); }
 if (!defined('FPWAS_QRZ_API_KEY')) { define('FPWAS_QRZ_API_KEY', ''); }
 if (!defined('FPWAS_QRZ_CACHE_DAYS')) { define('FPWAS_QRZ_CACHE_DAYS', 180); }
 if (!defined('FPWAS_QRZ_TIMEOUT')) { define('FPWAS_QRZ_TIMEOUT', 10); }
-if (!defined('FPWAS_QRZ_AGENT')) { define('FPWAS_QRZ_AGENT', 'FlyingPigsWAS/4.7.4'); }
+if (!defined('FPWAS_QRZ_AGENT')) { define('FPWAS_QRZ_AGENT', 'FlyingPigsWAS/4.8.0'); }
 
 // --- Mail -----------------------------------------------------
 // "From" address for the emails this system sends (account

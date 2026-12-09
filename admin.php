@@ -436,9 +436,11 @@ if ($isAdmin) {
       </table>
       <p>Countries in snapshot: <?php echo count($snap); ?> / <?php echo (int)$app['level']; ?>. Check the applicant's live DX log too if anything looks off &mdash; the snapshot is what was submitted.</p>
       <?php
+        // v4.8.0: one shared log - the DX log is the qsos
+        // rows with a country set.
         $jstmt = $pdo->prepare(
-            "SELECT callsign, qso_date, utc, country FROM dx_qsos
-             WHERE owner_call = :c AND owner_fpn = :f AND (fp IS NULL OR TRIM(fp) = '')
+            "SELECT callsign, qso_date, utc, country FROM qsos
+             WHERE owner_call = :c AND owner_fpn = :f AND TRIM(country) <> '' AND (fp IS NULL OR TRIM(fp) = '')
              ORDER BY qso_date ASC, utc ASC LIMIT 50"
         );
         $jstmt->execute(array(':c' => $app['applicant_call'], ':f' => (int)$app['applicant_fpn']));

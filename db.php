@@ -108,6 +108,7 @@ function fpwas_create_schema(PDO $pdo) {
         mode       TEXT NOT NULL,
         name       TEXT NOT NULL DEFAULT '',
         spc        TEXT NOT NULL,
+        country    TEXT NOT NULL DEFAULT '',
         fp         TEXT NOT NULL DEFAULT '',
         comment    TEXT NOT NULL DEFAULT '',
         confirmed  INTEGER NOT NULL DEFAULT 0,
@@ -116,6 +117,13 @@ function fpwas_create_schema(PDO $pdo) {
     )");
     $pdo->exec("CREATE INDEX IF NOT EXISTS idx_qsos_owner ON qsos(owner_call, owner_fpn)");
     $pdo->exec("CREATE INDEX IF NOT EXISTS idx_qsos_spc ON qsos(owner_call, owner_fpn, spc)");
+    // NOTE: idx_qsos_country is NOT created here. On a
+    // pre-v4.8.0 database qsos has no country column yet -
+    // it is added by fpwas_migrate_unify_logs() below - and
+    // CREATE INDEX on a missing column throws (ERRMODE is
+    // EXCEPTION), which would break the first load after
+    // the upgrade before the migration ever runs. The
+    // migration creates the index once the column exists.
 
     // One row per award application. snapshot is JSON:
     //   state => {qso_id, call, date, utc, mode, conf, fp}
@@ -163,6 +171,12 @@ function fpwas_create_schema(PDO $pdo) {
     // Since v4.5 the BAND is the required field here too and
     // the exact frequency (khz) is optional, exactly as in
     // the WAS log.
+    // v4.8.0: the DX log is UNIFIED into qsos (which gains a
+    // `country` column). This table is kept, EMPTY, for
+    // schema compatibility only - fpwas_migrate_unify_logs()
+    // moves every row into qsos on first load after the
+    // upgrade, and nothing writes here any more. A fresh
+    // install creates it empty and never uses it.
     $pdo->exec("CREATE TABLE IF NOT EXISTS dx_qsos (
         id         INTEGER PRIMARY KEY AUTOINCREMENT,
         owner_call TEXT NOT NULL,
@@ -371,6 +385,12 @@ function fpwas_create_schema(PDO $pdo) {
     // it is missing and backfill it from the stored kHz.
     fpwas_migrate_band_column($pdo);
 
+    // v4.8.0: one shared log. Merge the DX log (dx_qsos)
+    // into qsos (which gains a `country` column). Runs
+    // after the band backfill so the dedupe key (which
+    // includes band) sees filled bands on both sides.
+    fpwas_migrate_unify_logs($pdo);
+
     // v4.7.0: yearly WAS awards. Add a `year` column to the
     // applications table when it is missing (0 = standard
     // all-time award, YYYY = a yearly award). Same pattern
@@ -444,6 +464,158 @@ function fpwas_migrate_band_column(PDO $pdo) {
             WHEN CAST(khz AS REAL) BETWEEN 50000 AND 54000 THEN '6M'
             ELSE '' END
             WHERE band = ''");
+    }
+}
+
+// v4.8.0 migration: unify the WAS and DX logs into one
+// shared `qsos` table. The DX log (dx_qsos) is merged into
+// qsos, which gains a `country` column (added here when it
+// is missing, same pattern as the band column). A QSO is a
+// QSO: a row with an SPC is a WAS QSO, a row with a country
+// is a DX QSO, and a row may carry both (it counts for both
+// awards - the counting functions already filter by SPC /
+// country, so no counting rule changes).
+// Runs on every page load through fpwas_db() but is a
+// no-op once dx_qsos is empty: the merge only runs when
+// dx_qsos has rows. The whole merge runs inside a
+// transaction, so a failure leaves dx_qsos and the
+// application snapshots exactly as they were, and the next
+// load tries again. dx_qsos is left EMPTY after the merge
+// (the table is kept for schema compatibility; nothing
+// writes to it any more).
+// Dedupe rule: a dx_qsos row that matches an existing qsos
+// row on (owner_call, owner_fpn, callsign, qso_date, utc,
+// band, mode) is MERGED into the qsos row - the qsos row
+// keeps its id, and any blank field on it (country, name,
+// fp, comment, khz, confirmed) is filled from the dx row.
+// A dx_qsos row with no match is INSERTED as a new qsos
+// row (spc stays blank, country from the dx row).
+// DX application snapshots (dx_applications.snapshot,
+// country => {qso_id, ...}) have their qso_id remapped to
+// the merged qsos row id, so approved and pending DX
+// applications still point at valid rows. WAS application
+// snapshots need no remap: qsos ids do not change
+// (existing rows keep their ids; only new rows are
+// inserted).
+// One-way: after this runs, the DX log lives only in qsos.
+// Back up was.sqlite before deploying v4.8.0.
+function fpwas_migrate_unify_logs(PDO $pdo) {
+    // Add the country column to qsos when it is missing
+    // (fresh installs get it from the CREATE TABLE above).
+    $cols = $pdo->query("PRAGMA table_info(qsos)")->fetchAll();
+    $hasCountry = false;
+    foreach ($cols as $c) {
+        if (strtolower($c['name']) === 'country') { $hasCountry = true; break; }
+    }
+    if (!$hasCountry) {
+        $pdo->exec("ALTER TABLE qsos ADD COLUMN country TEXT NOT NULL DEFAULT ''");
+    }
+    // The country index is created here, not with the other
+    // qsos indexes above: on a pre-v4.8.0 database the
+    // column does not exist until the ALTER above, and
+    // CREATE INDEX on a missing column throws. From here on
+    // the column exists (fresh install or just added).
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_qsos_country ON qsos(owner_call, owner_fpn, country)");
+    $dxCols = $pdo->query("PRAGMA table_info(dx_qsos)")->fetchAll();
+    if (empty($dxCols)) {
+        return; // no DX log table: nothing to merge
+    }
+    $dxCount = (int)$pdo->query("SELECT COUNT(*) FROM dx_qsos")->fetchColumn();
+    if ($dxCount === 0) {
+        return; // already unified (or a fresh install): no-op
+    }
+    $pdo->beginTransaction();
+    try {
+        $before = (int)$pdo->query("SELECT COUNT(*) FROM qsos")->fetchColumn();
+        $rows = $pdo->query("SELECT * FROM dx_qsos ORDER BY id ASC")->fetchAll();
+        $find = $pdo->prepare(
+            "SELECT id, name, fp, comment, khz, confirmed FROM qsos
+             WHERE owner_call = :oc AND owner_fpn = :of AND callsign = :call
+             AND qso_date = :d AND utc = :u AND band = :band AND mode = :mode LIMIT 1"
+        );
+        $idMap = array(); // old dx_qsos id => qsos id
+        $merges = 0; $inserts = 0;
+        foreach ($rows as $dx) {
+            $find->execute(array(
+                ':oc' => $dx['owner_call'], ':of' => (int)$dx['owner_fpn'],
+                ':call' => $dx['callsign'], ':d' => $dx['qso_date'],
+                ':u' => $dx['utc'], ':band' => $dx['band'], ':mode' => $dx['mode'],
+            ));
+            $hit = $find->fetch();
+            if ($hit) {
+                // Merge: fill blank fields on the qsos row
+                // from the dx row; the qsos row keeps its id.
+                $upd = $pdo->prepare(
+                    "UPDATE qsos SET
+                     country = CASE WHEN TRIM(country) = '' THEN :country ELSE country END,
+                     name = CASE WHEN TRIM(name) = '' THEN :name ELSE name END,
+                     fp = CASE WHEN TRIM(fp) = '' THEN :fp ELSE fp END,
+                     comment = CASE WHEN TRIM(comment) = '' THEN :comment ELSE comment END,
+                     khz = CASE WHEN TRIM(khz) = '' THEN :khz ELSE khz END,
+                     confirmed = CASE WHEN confirmed = 0 THEN :conf ELSE confirmed END,
+                     updated_at = :now WHERE id = :id"
+                );
+                $upd->execute(array(
+                    ':country' => $dx['country'], ':name' => $dx['name'],
+                    ':fp' => $dx['fp'], ':comment' => $dx['comment'],
+                    ':khz' => $dx['khz'], ':conf' => (int)$dx['confirmed'],
+                    ':now' => time(), ':id' => (int)$hit['id'],
+                ));
+                $idMap[(int)$dx['id']] = (int)$hit['id'];
+                $merges++;
+            } else {
+                $ins = $pdo->prepare(
+                    "INSERT INTO qsos (owner_call, owner_fpn, callsign, qso_date, utc, rst_sent, rst_rcvd, khz, band, mode, name, spc, country, fp, comment, confirmed, created_at, updated_at)
+                     VALUES (:oc, :of, :call, :d, :u, :rs, :rr, :khz, :band, :mode, :name, '', :country, :fp, :com, :conf, :now, :now)"
+                );
+                $ins->execute(array(
+                    ':oc' => $dx['owner_call'], ':of' => (int)$dx['owner_fpn'],
+                    ':call' => $dx['callsign'], ':d' => $dx['qso_date'],
+                    ':u' => $dx['utc'], ':rs' => $dx['rst_sent'], ':rr' => $dx['rst_rcvd'],
+                    ':khz' => $dx['khz'], ':band' => $dx['band'], ':mode' => $dx['mode'],
+                    ':name' => $dx['name'], ':country' => $dx['country'], ':fp' => $dx['fp'],
+                    ':com' => $dx['comment'], ':conf' => (int)$dx['confirmed'], ':now' => time(),
+                ));
+                $idMap[(int)$dx['id']] = (int)$pdo->lastInsertId();
+                $inserts++;
+            }
+        }
+        // Remap DX application snapshot qso_ids to the
+        // merged qsos row ids. A snapshot entry whose
+        // qso_id has no dx row (the QSO was deleted after
+        // applying) is left as-is - the snapshot is a
+        // historical record, and the fp-count fallback
+        // already treats a missing QSO as not FP.
+        $apps = $pdo->query("SELECT id, snapshot FROM dx_applications")->fetchAll();
+        $updApp = $pdo->prepare("UPDATE dx_applications SET snapshot = :s WHERE id = :id");
+        foreach ($apps as $app) {
+            $snap = json_decode($app['snapshot'], true);
+            if (!is_array($snap) || empty($snap)) { continue; }
+            $changed = false;
+            foreach ($snap as $key => $entry) {
+                if (!is_array($entry) || !isset($entry['qso_id'])) { continue; }
+                $old = (int)$entry['qso_id'];
+                if (isset($idMap[$old]) && $idMap[$old] !== $old) {
+                    $snap[$key]['qso_id'] = $idMap[$old];
+                    $changed = true;
+                }
+            }
+            if ($changed) {
+                $updApp->execute(array(':s' => json_encode($snap), ':id' => (int)$app['id']));
+            }
+        }
+        // Verify before emptying the DX log: every dx row
+        // was either merged or inserted, and the qsos
+        // count grew by exactly the insert count.
+        $after = (int)$pdo->query("SELECT COUNT(*) FROM qsos")->fetchColumn();
+        if (($merges + $inserts) !== $dxCount || $after !== ($before + $inserts)) {
+            throw new RuntimeException('DX log unification count mismatch');
+        }
+        $pdo->exec("DELETE FROM dx_qsos");
+        $pdo->commit();
+    } catch (Exception $e) {
+        $pdo->rollBack();
+        throw $e;
     }
 }
 
@@ -533,6 +705,22 @@ function fpwas_canonical_spc($spc) {
 function fpwas_countable_spc($spc) {
     $states = fpwas_us_states();
     return isset($states[fpwas_canonical_spc($spc)]);
+}
+
+// Is this country name the United States or Canada?
+// PigWalk: a US or Canadian contact is WAS, not DX, so a
+// WAS QSO (countable SPC) never keeps a US/Canadian
+// country — otherwise the DX logbook would fill up with US
+// contacts just because the ADIF file also gave COUNTRY.
+// Matches the names loggers and QRZ use, case-insensitive.
+function fpwas_is_us_or_canada_country($country) {
+    $c = strtolower(trim((string)$country));
+    $c = preg_replace('/\s+/', ' ', $c);
+    $c = str_replace('.', '', $c);
+    return in_array($c, array(
+        'united states', 'united states of america', 'usa', 'u s a', 'us',
+        'canada',
+    ), true);
 }
 
 // ---- Bands (v4.5) ----
@@ -703,10 +891,14 @@ function fpwas_worked_states_year(PDO $pdo, $ownerCall, $ownerFpn, $year) {
 // Years in which one member has logged WAS QSOs, newest
 // first (for the yearly-WAS year selector). Only usable
 // YYYY-MM-DD dates are counted.
+// v4.8.0: qsos now holds DX rows too (one shared log), so
+// only rows with an SPC count here - a DX-only year is not
+// a WAS year.
 function fpwas_years_with_qsos(PDO $pdo, $ownerCall, $ownerFpn) {
     $stmt = $pdo->prepare(
         "SELECT DISTINCT SUBSTR(qso_date, 1, 4) AS y FROM qsos
          WHERE owner_call = :c AND owner_fpn = :f
+         AND TRIM(spc) <> ''
          AND qso_date GLOB '[0-9][0-9][0-9][0-9]-*'
          ORDER BY y DESC"
     );
@@ -876,9 +1068,12 @@ function fpwas_dx_worked_countries(PDO $pdo, $ownerCall, $ownerFpn) {
 // standard award, cutoff on) and
 // fpwas_dx_worked_countries_year (the yearly DX award,
 // calendar-year window, no cutoff).
+// v4.8.0: the DX log lives in qsos now (one shared log);
+// a DX QSO is a row with a country set.
 function fpwas_dx_worked_countries_in(PDO $pdo, $ownerCall, $ownerFpn, $from, $to) {
     $stmt = $pdo->prepare(
-        "SELECT * FROM dx_qsos WHERE owner_call = :c AND owner_fpn = :f
+        "SELECT * FROM qsos WHERE owner_call = :c AND owner_fpn = :f
+         AND TRIM(country) <> ''
          ORDER BY qso_date ASC, utc ASC, id ASC"
     );
     $stmt->execute(array(':c' => $ownerCall, ':f' => (int)$ownerFpn));
@@ -927,10 +1122,13 @@ function fpwas_dx_worked_countries_year(PDO $pdo, $ownerCall, $ownerFpn, $year) 
 // Years in which one member has logged DX QSOs, newest
 // first (for the yearly-DX year selector). Only usable
 // YYYY-MM-DD dates are counted.
+// v4.8.0: the DX log lives in qsos now (one shared log);
+// a DX QSO is a row with a country set.
 function fpwas_dx_years_with_qsos(PDO $pdo, $ownerCall, $ownerFpn) {
     $stmt = $pdo->prepare(
-        "SELECT DISTINCT SUBSTR(qso_date, 1, 4) AS y FROM dx_qsos
+        "SELECT DISTINCT SUBSTR(qso_date, 1, 4) AS y FROM qsos
          WHERE owner_call = :c AND owner_fpn = :f
+         AND TRIM(country) <> ''
          AND qso_date GLOB '[0-9][0-9][0-9][0-9]-*'
          ORDER BY y DESC"
     );
@@ -966,10 +1164,13 @@ function fpwas_dx_summary(PDO $pdo, $ownerCall, $ownerFpn) {
 // window ($from/$to are YYYY-MM-DD bounds, or null for no
 // bound). The engine behind fpwas_dx_summary (the standard
 // award, cutoff on).
+// v4.8.0: the DX log lives in qsos now (one shared log);
+// a DX QSO is a row with a country set.
 function fpwas_dx_summary_in(PDO $pdo, $ownerCall, $ownerFpn, $from, $to) {
     $summary = array();
     $stmt = $pdo->prepare(
-        "SELECT * FROM dx_qsos WHERE owner_call = :c AND owner_fpn = :f
+        "SELECT * FROM qsos WHERE owner_call = :c AND owner_fpn = :f
+         AND TRIM(country) <> ''
          ORDER BY qso_date ASC, utc ASC, id ASC"
     );
     $stmt->execute(array(':c' => $ownerCall, ':f' => (int)$ownerFpn));
@@ -1181,7 +1382,9 @@ function fpwas_snapshot_fp_count(PDO $pdo, $snapshot, $baseType) {
     if (!is_array($snapshot) || empty($snapshot)) {
         return 0;
     }
-    $table = ($baseType === 'dx') ? 'dx_qsos' : 'qsos';
+    // v4.8.0: one shared log - every QSO lives in qsos now,
+    // so the legacy lookup is always against qsos.
+    $table = 'qsos';
     $lookup = null;
     $n = 0;
     foreach ($snapshot as $entry) {

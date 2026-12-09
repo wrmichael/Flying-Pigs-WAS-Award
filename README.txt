@@ -1,15 +1,21 @@
 FLYING PIGS WORKED ALL STATES (WAS) AWARD - PHP + SQLite
-Version 4.7.4
+Version 4.8.0
 Club station W8PIG - Flying Pigs International QRP Club
 ========================================================
 
-v4.7.4: the logbook Comment column now collapses to a
-View button that reveals the full comment on click (tap
-on mobile), so long comments no longer stretch every row
-tall; and the WAS and DX logbooks paginate - a dropdown
-offers 10, 25, 50, 100 or All rows per page (default 25),
-with page controls above and below each log. Editing a
-QSO works from any page. No counting rule changed.
+v4.8.0: the WAS and DX logs are now one shared log - one
+qsos table carries both a state (spc) and a country, so a
+QSO is logged once and counts for both awards when it
+carries both. The WAS logbook shows the rows with a state
+and the DX logbook the rows with a country. One ADIF
+import fills both logs - a file with US and DX QSOs is
+imported once, never twice, and a record with both a state
+and a country counts for both awards. Existing DX QSOs are
+merged into the shared log automatically on first load
+(duplicates removed, DX application snapshots remapped so
+approved and pending applications still resolve). No
+counting rule changed, and the cutoff and yearly awards are
+unchanged.
 
 v4.7.3: the top-level yearly tab is renamed Yearly WAS
 Awards (same tab, same ?tab=yearly address - only the
@@ -694,6 +700,35 @@ INSTALL
 
 7. Visit https://fpqrp.org/was/ and request a password
    with your callsign, FP number and email. Oink.
+
+UPGRADING FROM V4.7.4
+----------------------
+- Replace the v4.7.4 files with the v4.8.0 files (keep your
+  was.sqlite database - do not delete it). No manual
+  database change is needed. Existing users, QSOs,
+  applications and certificates are untouched. Back up
+  was.sqlite before upgrading, as always - the merge below
+  is one-way.
+- One shared log: the WAS and DX logs are now one table. On
+  the first load after the upgrade, every DX QSO is merged
+  into the shared log; a DX QSO that is already in the WAS
+  log (same call, date, UTC, band and mode) is kept once,
+  with any blank fields filled from the DX row. The old DX
+  table is left in place but empty, and nothing writes to
+  it again. The merge is safe to re-run - a second load
+  changes nothing.
+- One ADIF import: import a file once and it fills both
+  logs - a record with a state goes to WAS, a record with
+  a country goes to DX, and a record with both counts for
+  both awards. The import result now says how many of each
+  it imported. The WAS and DX exports still write the right
+  fields for their award, and also write the other field
+  when a row carries both.
+- Counting unchanged: no counting rule changed in this
+  release. WAS still counts rows with a state, DX still
+  counts rows with a country, the 8 December 2026 cutoff
+  and the yearly awards are unchanged, and DX application
+  snapshots still resolve to the merged rows.
 
 UPGRADING FROM V4.7.3
 ----------------------
