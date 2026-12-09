@@ -253,6 +253,82 @@ function fpwas_insert_dx_qso(PDO $pdo, $me, $c) {
     return (int)$pdo->lastInsertId();
 }
 
+// Render a logbook Comment cell as a compact button that expands on click
+// (tap on mobile) to show the full comment. Keeps long auto-generated
+// comments (e.g. the RST/ADIF note) from stretching every row tall.
+// $why is the "does not count" reason, or '' when the QSO counts.
+function fpwas_comment_cell($comment, $why) {
+    $comment = trim((string)$comment);
+    $why = trim((string)$why);
+    if ($comment === '' && $why === '') return '&mdash;';
+    $full = $comment;
+    if ($why !== '') $full .= ($full !== '' ? ' ' : '') . '(does not count: ' . $why . ')';
+    $tip = fpwas_esc($full);
+    $body = fpwas_esc($comment);
+    if ($why !== '') $body .= ' <span class="fine">(does not count: ' . fpwas_esc($why) . ')</span>';
+    return '<details class="comment-pop"><summary title="' . $tip . '">&#128172; View</summary><div class="comment-full">' . $body . '</div></details>';
+}
+
+// Logbook pager (v4.7.4): page-number links for one logbook. $base is the
+// URL up to (but not including) the page parameter, e.g.
+// 'index.php?tab=was&subtab=log&per_page=25'. Shows a compact window:
+// all pages when there are 7 or fewer, otherwise 1 ... window ... last.
+function fpwas_page_links($base, $page, $totalPages) {
+    if ($totalPages <= 1) return '';
+    $out = '';
+    if ($page > 1) {
+        $out .= '<a class="pager-link" href="' . $base . '&amp;page=' . ($page - 1) . '">&laquo; Prev</a> ';
+    }
+    $pages = array();
+    if ($totalPages <= 7) {
+        for ($i = 1; $i <= $totalPages; $i++) $pages[] = $i;
+    } else {
+        $pages[] = 1;
+        if ($page > 3) $pages[] = '...';
+        for ($i = max(2, $page - 1); $i <= min($totalPages - 1, $page + 1); $i++) $pages[] = $i;
+        if ($page < $totalPages - 2) $pages[] = '...';
+        $pages[] = $totalPages;
+    }
+    foreach ($pages as $p) {
+        if ($p === '...') { $out .= '<span class="pager-ellipsis">&hellip;</span> '; continue; }
+        if ($p === $page) { $out .= '<span class="pager-cur">' . $p . '</span> '; }
+        else { $out .= '<a class="pager-link" href="' . $base . '&amp;page=' . $p . '">' . $p . '</a> '; }
+    }
+    if ($page < $totalPages) {
+        $out .= '<a class="pager-link" href="' . $base . '&amp;page=' . ($page + 1) . '">Next &raquo;</a>';
+    }
+    return $out;
+}
+
+// Render one pager bar for a logbook: the per-page dropdown (a GET form;
+// changing it reloads on page 1), the total, the "Page X of Y" label and
+// the page links. $withForm false renders only the label + links (used
+// below the table, so there is a single dropdown on the page). Returns ''
+// when the logbook is empty.
+function fpwas_pager_bar($tab, $page, $totalPages, $total, $perPage, $withForm) {
+    if ((int)$total === 0) return '';
+    $pp = ($perPage === 'all') ? 'all' : (int)$perPage;
+    $base = 'index.php?tab=' . $tab . '&amp;subtab=log&amp;per_page=' . $pp;
+    $out = '<div class="pager">';
+    if ($withForm) {
+        $out .= '<form method="get" action="index.php" class="pager-form"><input type="hidden" name="tab" value="' . $tab . '"><input type="hidden" name="subtab" value="log"><label>Show <select name="per_page" onchange="this.form.submit()">';
+        foreach (array(10, 25, 50, 100) as $n) {
+            $out .= '<option value="' . $n . '"' . ($perPage === $n ? ' selected' : '') . '>' . $n . '</option>';
+        }
+        $out .= '<option value="all"' . ($perPage === 'all' ? ' selected' : '') . '>All</option>';
+        $out .= '</select> per page</label></form>';
+    }
+    $out .= '<span class="pager-total">' . (int)$total . ' QSO' . ((int)$total === 1 ? '' : 's') . '</span>';
+    if ($perPage === 'all') {
+        $out .= '<span class="pager-label">All ' . (int)$total . ' shown</span>';
+    } else {
+        $out .= '<span class="pager-label">Page ' . (int)$page . ' of ' . (int)$totalPages . '</span>';
+    }
+    $out .= '<span class="pager-links">' . fpwas_page_links($base, $page, $totalPages) . '</span>';
+    $out .= '</div>';
+    return $out;
+}
+
 // ---------------- POST actions ----------------
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // Account actions first (login, logout, request password,
@@ -793,6 +869,19 @@ if (!empty($_GET['edit']) || !empty($_GET['dx_edit'])) {
     $activeSubtab = 'log';
 }
 
+// Logbook pagination (v4.7.4): page + per_page via GET. per_page is one
+// of 10, 25, 50, 100 or 'all' (default 25 rows per page). The page is
+// clamped to each logbook's total pages once the totals are known below.
+// $perPageQ is the value as it appears in URLs ('all' or a number).
+$perPage = 25;
+if (isset($_GET['per_page'])) {
+    $pp = $_GET['per_page'];
+    if ($pp === 'all') { $perPage = 'all'; }
+    elseif (in_array((int)$pp, array(10, 25, 50, 100), true)) { $perPage = (int)$pp; }
+}
+$perPageQ = ($perPage === 'all') ? 'all' : (int)$perPage;
+$page = isset($_GET['page']) ? max(1, (int)$_GET['page']) : 1;
+
 // ADIF export (GET): the logged-in member's whole log as a
 // .adi download. FP# goes into COMMENT as "FP#-1234" so it
 // round-trips through the import; Conf becomes QSL_RCVD.
@@ -932,11 +1021,19 @@ if (!empty($_SESSION['fpwas_dx_import'])) {
 // ---------------- Load view data ----------------
 $me = fpwas_logged_in() ? fpwas_me() : null;
 $qsos = array();
+$qsosPage = array();
+$qsoTotal = 0;
+$wasPages = 1;
+$wasPage = 1;
 $worked = array();
 $summary = array();
 $myApp = null;
 $editRow = null;
 $dxQsos = array();
+$dxQsosPage = array();
+$dxTotal = 0;
+$dxPages = 1;
+$dxPage = 1;
 $dxWorked = array();
 $dxSummary = array();
 $myDxApp = null;
@@ -983,6 +1080,12 @@ if ($me) {
     $stmt = $pdo->prepare("SELECT * FROM qsos WHERE owner_call = :c AND owner_fpn = :f ORDER BY qso_date DESC, utc DESC, id DESC");
     $stmt->execute(array(':c' => $me['call'], ':f' => $me['fpn']));
     $qsos = $stmt->fetchAll();
+    // v4.7.4 pagination: the full $qsos array stays, because the yearly
+    // notes below loop over it; the table shows one page sliced from it.
+    $qsoTotal = count($qsos);
+    $wasPages = ($perPage === 'all') ? 1 : max(1, (int)ceil($qsoTotal / $perPage));
+    $wasPage = min(max(1, $page), $wasPages);
+    $qsosPage = ($perPage === 'all') ? $qsos : array_slice($qsos, ($wasPage - 1) * $perPage, $perPage);
     $worked = fpwas_worked_states($pdo, $me['call'], $me['fpn']);
     $summary = fpwas_state_summary($pdo, $me['call'], $me['fpn']);
     // v4.7.0: the standard application is year = 0; a
@@ -992,14 +1095,23 @@ if ($me) {
     $stmt->execute(array(':c' => $me['call'], ':f' => $me['fpn']));
     $myApp = $stmt->fetch();
     if (!empty($_GET['edit'])) {
+        // v4.7.4: fetch the edit row by id directly (owner-checked) so
+        // editing works even when the QSO is not on the current page.
         $id = (int)$_GET['edit'];
-        foreach ($qsos as $q) {
-            if ((int)$q['id'] === $id) { $editRow = $q; break; }
-        }
+        $stmt = $pdo->prepare("SELECT * FROM qsos WHERE id = :id AND owner_call = :c AND owner_fpn = :f LIMIT 1");
+        $stmt->execute(array(':id' => $id, ':c' => $me['call'], ':f' => $me['fpn']));
+        $editRow = $stmt->fetch();
+        if (!$editRow) $editRow = null;
     }
     $stmt = $pdo->prepare("SELECT * FROM dx_qsos WHERE owner_call = :c AND owner_fpn = :f ORDER BY qso_date DESC, utc DESC, id DESC");
     $stmt->execute(array(':c' => $me['call'], ':f' => $me['fpn']));
     $dxQsos = $stmt->fetchAll();
+    // v4.7.4 pagination: same as the WAS log - the full array stays for
+    // the yearly notes, the table shows one page sliced from it.
+    $dxTotal = count($dxQsos);
+    $dxPages = ($perPage === 'all') ? 1 : max(1, (int)ceil($dxTotal / $perPage));
+    $dxPage = min(max(1, $page), $dxPages);
+    $dxQsosPage = ($perPage === 'all') ? $dxQsos : array_slice($dxQsos, ($dxPage - 1) * $perPage, $perPage);
     $dxWorked = fpwas_dx_worked_countries($pdo, $me['call'], $me['fpn']);
     $dxSummary = fpwas_dx_summary($pdo, $me['call'], $me['fpn']);
     $dxNextLevel = fpwas_dx_next_level($pdo, $me['call'], $me['fpn']);
@@ -1093,10 +1205,13 @@ if ($me) {
     $conusWorkedYear = fpwas_worked_conus_year($pdo, $me['call'], $me['fpn'], $selYear);
     $myYearConus = fpwas_maybe_issue_conus($pdo, $me['call'], $me['fpn'], $me['name'], $selYear);
     if (!empty($_GET['dx_edit'])) {
+        // v4.7.4: fetch the edit row by id directly (owner-checked) so
+        // editing works even when the QSO is not on the current page.
         $id = (int)$_GET['dx_edit'];
-        foreach ($dxQsos as $q) {
-            if ((int)$q['id'] === $id) { $dxEditRow = $q; break; }
-        }
+        $stmt = $pdo->prepare("SELECT * FROM dx_qsos WHERE id = :id AND owner_call = :c AND owner_fpn = :f LIMIT 1");
+        $stmt->execute(array(':id' => $id, ':c' => $me['call'], ':f' => $me['fpn']));
+        $dxEditRow = $stmt->fetch();
+        if (!$dxEditRow) $dxEditRow = null;
     }
 }
 $holders = $pdo->query(
@@ -1365,9 +1480,10 @@ $yearConusHolders = $pdo->query(
     </table>
   </form>
   <?php if (fpwas_qrz_enabled()): ?><p class="fine">Leave SPC blank to look the state up on QRZ. A state you type in is never looked up; QRZ is only used when the state is missing.</p><?php endif; ?>
+  <?php echo fpwas_pager_bar('was', $wasPage, $wasPages, $qsoTotal, $perPage, true); ?>
   <table class="log">
     <tr><th>Call</th><th>Date</th><th>UTC</th><th>Sent RST</th><th>Rcvd RST</th><th>Band</th><th>KHz</th><th>Mode</th><th>Name</th><th>SPC</th><th>FP#</th><th>Comment</th><th>Conf</th><th>Edit / Delete</th></tr>
-      <?php foreach ($qsos as $q): ?>
+      <?php foreach ($qsosPage as $q): ?>
       <?php $countsSpc = fpwas_countable_spc($q['spc']); ?>
       <?php $countsDate = fpwas_counts_from($q['qso_date']); ?>
       <?php $counts = $countsSpc && $countsDate; ?>
@@ -1385,7 +1501,7 @@ $yearConusHolders = $pdo->query(
         <td><?php echo fpwas_esc($q['name']); ?></td>
         <td><?php echo fpwas_esc($q['spc']); ?></td>
         <td><?php echo $isJav ? '<span class="jav" title="Javelina - no FP number">Javelina</span>' : fpwas_esc(fpwas_fmt_fp($q['fp'])); ?></td>
-        <td><?php echo fpwas_esc($q['comment']); ?><?php echo !$counts ? ' <span class="fine">(does not count: ' . $countWhy . ')</span>' : ''; ?></td>
+        <td><?php echo fpwas_comment_cell($q['comment'], !$counts ? $countWhy : ''); ?></td>
         <td>
           <form method="post" action="index.php" class="conf-form">
             <input type="hidden" name="action" value="conf">
@@ -1394,7 +1510,7 @@ $yearConusHolders = $pdo->query(
           </form>
         </td>
         <td>
-          <a class="btn btn-small" href="index.php?edit=<?php echo (int)$q['id']; ?>">Edit</a>
+          <a class="btn btn-small" href="index.php?edit=<?php echo (int)$q['id']; ?>&amp;page=<?php echo $wasPage; ?>&amp;per_page=<?php echo $perPageQ; ?>">Edit</a>
           <form method="post" action="index.php" class="inline-form" onsubmit="return confirm('Delete this QSO?');">
             <input type="hidden" name="action" value="delete">
             <input type="hidden" name="id" value="<?php echo (int)$q['id']; ?>">
@@ -1403,11 +1519,12 @@ $yearConusHolders = $pdo->query(
         </td>
       </tr>
       <?php endforeach; ?>
-      <?php if (empty($qsos)): ?>
+      <?php if ($qsoTotal === 0): ?>
       <tr><td colspan="14">No QSOs logged yet. Add your first one above, or import an ADIF file.</td></tr>
       <?php endif; ?>
   </table>
-  <?php if (!empty($qsos)): ?>
+  <?php echo fpwas_pager_bar('was', $wasPage, $wasPages, $qsoTotal, $perPage, false); ?>
+  <?php if ($qsoTotal > 0): ?>
   <p class="danger-zone">
     <form method="post" action="index.php" class="inline-form" onsubmit="return confirm('Delete ALL of your WAS QSOs? This removes your whole WAS logbook and cannot be undone.');">
       <input type="hidden" name="action" value="delete_all">
@@ -1693,9 +1810,10 @@ $yearConusHolders = $pdo->query(
     </table>
   </form>
   <?php if (fpwas_qrz_enabled()): ?><p class="fine">Leave Country blank to look it up on QRZ. A country you type in is never looked up; QRZ is only used when the country is missing.</p><?php endif; ?>
+  <?php echo fpwas_pager_bar('dx', $dxPage, $dxPages, $dxTotal, $perPage, true); ?>
   <table class="log">
     <tr><th>Call</th><th>Date</th><th>UTC</th><th>Sent RST</th><th>Rcvd RST</th><th>Band</th><th>KHz</th><th>Mode</th><th>Name</th><th>Country</th><th>FP#</th><th>Comment</th><th>Conf</th><th>Edit / Delete</th></tr>
-      <?php foreach ($dxQsos as $q): ?>
+      <?php foreach ($dxQsosPage as $q): ?>
       <?php $dxCounts = fpwas_counts_from($q['qso_date']); // v4.7.0: only QSOs dated 2026-12-08 or later count (a DX QSO counts with or without an FP#) ?>
       <?php $dxIsJav = trim((string)$q['fp']) === ''; ?>
       <tr class="<?php echo $dxCounts ? 'counts' : 'nocount'; ?>">
@@ -1710,7 +1828,7 @@ $yearConusHolders = $pdo->query(
         <td><?php echo fpwas_esc($q['name']); ?></td>
         <td><?php echo fpwas_esc($q['country']); ?></td>
         <td><?php echo $dxIsJav ? '<span class="jav" title="Javelina - no FP number">Javelina</span>' : fpwas_esc(fpwas_fmt_fp($q['fp'])); ?></td>
-        <td><?php echo fpwas_esc($q['comment']); ?><?php echo !$dxCounts ? ' <span class="fine">(does not count: dated before 8 December 2026)</span>' : ''; ?></td>
+        <td><?php echo fpwas_comment_cell($q['comment'], !$dxCounts ? 'dated before 8 December 2026' : ''); ?></td>
         <td>
           <form method="post" action="index.php" class="conf-form">
             <input type="hidden" name="action" value="dx_conf">
@@ -1719,7 +1837,7 @@ $yearConusHolders = $pdo->query(
           </form>
         </td>
         <td>
-          <a class="btn btn-small" href="index.php?tab=dx&amp;dx_edit=<?php echo (int)$q['id']; ?>">Edit</a>
+          <a class="btn btn-small" href="index.php?tab=dx&amp;dx_edit=<?php echo (int)$q['id']; ?>&amp;page=<?php echo $dxPage; ?>&amp;per_page=<?php echo $perPageQ; ?>">Edit</a>
           <form method="post" action="index.php" class="inline-form" onsubmit="return confirm('Delete this DX QSO?');">
             <input type="hidden" name="action" value="dx_delete">
             <input type="hidden" name="id" value="<?php echo (int)$q['id']; ?>">
@@ -1728,11 +1846,12 @@ $yearConusHolders = $pdo->query(
         </td>
       </tr>
       <?php endforeach; ?>
-      <?php if (empty($dxQsos)): ?>
+      <?php if ($dxTotal === 0): ?>
       <tr><td colspan="14">No DX QSOs logged yet. Add your first one above, or import an ADIF file below.</td></tr>
       <?php endif; ?>
   </table>
-  <?php if (!empty($dxQsos)): ?>
+  <?php echo fpwas_pager_bar('dx', $dxPage, $dxPages, $dxTotal, $perPage, false); ?>
+  <?php if ($dxTotal > 0): ?>
   <p class="danger-zone">
     <form method="post" action="index.php" class="inline-form" onsubmit="return confirm('Delete ALL of your DX QSOs? This removes your whole DX logbook and cannot be undone.');">
       <input type="hidden" name="action" value="dx_delete_all">

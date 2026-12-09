@@ -2,6 +2,10 @@
 // ============================================================
 // Flying Pigs Worked All States (WAS) Award - configuration
 // Edit the values in this file to suit your hosting.
+// Version 4.7.4: the logbook Comment column collapses to a
+// "View" button that reveals the comment on click/tap, and
+// the WAS and DX logbooks paginate (10/25/50/100/All rows per
+// page, default 25). Counting and routing are unchanged.
 // Version 4.7.3: the top-level yearly tab is renamed
 // "Yearly WAS Awards" (was "Yearly Awards"), and the year
 // tabs wrap onto a second row when there are more years than
@@ -205,7 +209,7 @@ if (!defined('FPWAS_QRZ_PASSWORD')) { define('FPWAS_QRZ_PASSWORD', ''); }
 if (!defined('FPWAS_QRZ_API_KEY')) { define('FPWAS_QRZ_API_KEY', ''); }
 if (!defined('FPWAS_QRZ_CACHE_DAYS')) { define('FPWAS_QRZ_CACHE_DAYS', 180); }
 if (!defined('FPWAS_QRZ_TIMEOUT')) { define('FPWAS_QRZ_TIMEOUT', 10); }
-if (!defined('FPWAS_QRZ_AGENT')) { define('FPWAS_QRZ_AGENT', 'FlyingPigsWAS/4.7.3'); }
+if (!defined('FPWAS_QRZ_AGENT')) { define('FPWAS_QRZ_AGENT', 'FlyingPigsWAS/4.7.4'); }
 
 // --- Mail -----------------------------------------------------
 // "From" address for the emails this system sends (account

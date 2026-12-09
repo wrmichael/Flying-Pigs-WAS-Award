@@ -1,7 +1,15 @@
 FLYING PIGS WORKED ALL STATES (WAS) AWARD - PHP + SQLite
-Version 4.7.3
+Version 4.7.4
 Club station W8PIG - Flying Pigs International QRP Club
 ========================================================
+
+v4.7.4: the logbook Comment column now collapses to a
+View button that reveals the full comment on click (tap
+on mobile), so long comments no longer stretch every row
+tall; and the WAS and DX logbooks paginate - a dropdown
+offers 10, 25, 50, 100 or All rows per page (default 25),
+with page controls above and below each log. Editing a
+QSO works from any page. No counting rule changed.
 
 v4.7.3: the top-level yearly tab is renamed Yearly WAS
 Awards (same tab, same ?tab=yearly address - only the
@@ -686,6 +694,27 @@ INSTALL
 
 7. Visit https://fpqrp.org/was/ and request a password
    with your callsign, FP number and email. Oink.
+
+UPGRADING FROM V4.7.3
+----------------------
+- Replace the v4.7.3 files with the v4.7.4 files (keep your
+  was.sqlite database - do not delete it). No manual
+  database change is needed. Existing users, QSOs,
+  applications and certificates are untouched.
+- Comment column collapses: in the WAS and DX logbooks, a
+  long comment no longer stretches its row tall. Each row
+  shows a small View button instead; click it (tap on a
+  phone) to reveal the full comment, and click again to
+  hide it. Hovering shows the comment as a tooltip on a
+  desktop.
+- Logbook pagination: the WAS and DX logs now show 25 rows
+  per page by default. A dropdown above each log offers 10,
+  25, 50, 100 or All rows per page, with page controls
+  above and below the log. The yearly tab, the maps and the
+  ADIF export are not paginated - the export still downloads
+  the whole log.
+- Counting unchanged: no counting rule changed in this
+  release.
 
 UPGRADING FROM V4.7.2
 ----------------------
