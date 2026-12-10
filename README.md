@@ -762,3 +762,38 @@ Download PNG buttons on the certificate page.
   `was.sqlite-wal` if present). The members table can be re-seeded from `members.csv`
   by running `install.php` again — but that wipes nothing else; QSOs, applications
   and accounts are left alone.
+
+## Roadmap — proposed awards (not yet approved)
+
+These are ideas for future awards, tabled for now — none is approved or
+scheduled. They are listed here so members can see what is being considered.
+
+**Club awards — the log already has the data:**
+- **Worked All Pigs** — work a set number of fellow Flying Pigs members
+  (e.g. 50, 100, 250). The log already records FP numbers.
+- **Worked a member in every state** — one FP member per state.
+- **Worked the leaders** — work all three club leaders
+  (N8IE, KB9BVN, W0EB).
+
+**Band awards — the log already has band and state:**
+- **Single-band WAS** — all 50 states on one band (e.g. 40m or 20m).
+- **5-band WAS** — all 50 states on five bands.
+- **160m WAS** — all 50 states on top band.
+
+**DX awards — the log already has country:**
+- **WAC (Worked All Continents)** — six continents.
+- **WAZ (Worked All Zones)** — the 40 CQ zones (needs a
+  country-to-zone lookup table).
+
+**Power awards — would need a power field in the log:**
+- **Milliwatt awards** — work states or countries with 1 watt or less
+  (or 100 milliwatts).
+- **Miles per watt** — work a station at, say, 1,000 miles per watt or
+  better. Needs a power field and a grid square to compute distance.
+
+**Portable awards — would need a reference in the log:**
+- **SOTA** — work summit activators.
+- **POTA** — work park activators.
+
+**Grid awards — would need a grid field in the log:**
+- **Worked 100 / 250 grid squares** — Maidenhead grid squares.
