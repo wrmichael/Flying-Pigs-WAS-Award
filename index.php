@@ -1,6 +1,6 @@
 <?php
 // ============================================================
-// Flying Pigs WAS Award - member logbook + progress (v4.8.0)
+// Flying Pigs WAS Award - member logbook + progress (v4.8.1)
 // Top-level tabs: WAS Award (logbook + US map/summary +
 // apply + holders), DX Award (DX log + world map + apply),
 // ADIF Import / Export. Login is callsign + password. The
@@ -121,7 +121,7 @@ function fpwas_validate_qso($in) {
     $c['fp'] = fpwas_parse_fp(isset($in['fp']) ? $in['fp'] : '');
     // fp is stored NEGATIVE, so the range check uses ABS().
     if ($c['fp'] !== '' && (abs((int)$c['fp']) < 1 || abs((int)$c['fp']) > 99999)) {
-        $errs[] = 'FP# must be between 1 and 99999, or left blank.';
+        $errs[] = 'FP# must be a negative number (e.g. -4286), or left blank.';
     }
     $c['comment'] = trim(isset($in['comment']) ? $in['comment'] : '');
     if (strlen($c['comment']) > FPWAS_MAX_COMMENT_CHARS) {
@@ -225,7 +225,7 @@ function fpwas_validate_dx_qso($in) {
     $c['fp'] = fpwas_parse_fp(isset($in['fp']) ? $in['fp'] : '');
     // fp is stored NEGATIVE, so the range check uses ABS().
     if ($c['fp'] !== '' && (abs((int)$c['fp']) < 1 || abs((int)$c['fp']) > 99999)) {
-        $errs[] = 'FP# must be between 1 and 99999, or left blank.';
+        $errs[] = 'FP# must be a negative number (e.g. -4286), or left blank.';
     }
     $c['comment'] = trim(isset($in['comment']) ? $in['comment'] : '');
     if (strlen($c['comment']) > FPWAS_MAX_COMMENT_CHARS) {
@@ -931,7 +931,7 @@ if (isset($_GET['action']) && $_GET['action'] === 'export_adif') {
     );
     $stmt->execute(array(':c' => $me['call'], ':f' => $me['fpn']));
     $rows = $stmt->fetchAll();
-    $adi = "Flying Pigs WAS Award - log export for " . $me['call'] . " (FP# " . fpwas_fmt_fp($me['fpn']) . ")\n"
+    $adi = "Flying Pigs WAS Award - log export for " . $me['call'] . " (" . ((int)$me['fpn'] !== 0 ? 'FP# ' . fpwas_fmt_fp($me['fpn']) : 'Javelina') . ")\n"
         . "<ADIF_VER:5>3.1.0\n"
         . "<PROGRAMID:17>Flying Pigs WAS\n"
         . "<EOH>\n";
@@ -1005,7 +1005,7 @@ if (isset($_GET['action']) && $_GET['action'] === 'export_dx_adif') {
     );
     $stmt->execute(array(':c' => $me['call'], ':f' => $me['fpn']));
     $rows = $stmt->fetchAll();
-    $adi = "Flying Pigs DX Award - log export for " . $me['call'] . " (FP# " . fpwas_fmt_fp($me['fpn']) . ")\n"
+    $adi = "Flying Pigs DX Award - log export for " . $me['call'] . " (" . ((int)$me['fpn'] !== 0 ? 'FP# ' . fpwas_fmt_fp($me['fpn']) : 'Javelina') . ")\n"
         . "<ADIF_VER:5>3.1.0\n"
         . "<PROGRAMID:17>Flying Pigs DX\n"
         . "<EOH>\n";
@@ -1341,7 +1341,7 @@ $yearConusHolders = $pdo->query(
   <div>
     <h1>Flying Pigs International QRP Club</h1>
     <p class="tagline">Club station W8PIG &mdash; Worked All States Award &mdash; QRP only, FP# optional</p>
-    <p class="credit">Graphics: Tess &mdash; K3TEA, FP-5173</p>
+    <p class="credit">Graphics: Tess &mdash; K3TEA, FP#-5173</p>
   </div>
 </div>
 
@@ -1547,7 +1547,7 @@ $yearConusHolders = $pdo->query(
         <td><select name="mode"><?php foreach ($modes as $m): ?><option><?php echo $m; ?></option><?php endforeach; ?></select></td>
         <td><input name="name" size="8" placeholder="Name"></td>
         <td><input name="spc" size="2" placeholder="OH"></td>
-        <td><input name="fp" size="5" placeholder="FP#"></td>
+        <td><input name="fp" size="6" placeholder="-1234"></td>
         <td><input name="comment" size="14" placeholder="Comment"></td>
         <td><input type="checkbox" name="confirmed" value="1"></td>
         <td><button type="submit" class="btn btn-small">Add QSO</button></td>
@@ -1877,7 +1877,7 @@ $yearConusHolders = $pdo->query(
         <td><select name="mode"><?php foreach ($modes as $m): ?><option><?php echo $m; ?></option><?php endforeach; ?></select></td>
         <td><input name="name" size="8" placeholder="Name"></td>
         <td><input name="country" size="12" placeholder="England"></td>
-        <td><input name="fp" size="5" placeholder="FP#"></td>
+        <td><input name="fp" size="6" placeholder="-1234"></td>
         <td><input name="comment" size="14" placeholder="Comment"></td>
         <td><input type="checkbox" name="confirmed" value="1"></td>
         <td><button type="submit" class="btn btn-small">Add DX QSO</button></td>

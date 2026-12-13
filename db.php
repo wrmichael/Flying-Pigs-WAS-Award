@@ -65,7 +65,7 @@ function fpwas_protect_db_dir($dir) {
 
 function fpwas_create_schema(PDO $pdo) {
     // NOTE: neither fpn nor callsign can be a unique key. The
-    // roster itself assigns FP-2421 and FP-3908 to two members
+    // roster itself assigns FP#-2421 and FP#-3908 to two members
     // each, and reissued calls (e.g. K1TXU) are held by two
     // members with different FP numbers. Login matches
     // callsign AND fpn together, so duplicates are safe.
@@ -370,8 +370,10 @@ function fpwas_create_schema(PDO $pdo) {
     // positive integer; normalise those rows to negative
     // here. Idempotent: the WHERE clauses only match
     // positive values, so this is a no-op after the first
-    // run. The members table (the roster) is NOT touched -
-    // it stays positive, and lookups compare ABS().
+    // run. The local members table (the roster copy) is
+    // flipped too; lookups still compare by absolute value,
+    // because the live external roster and members.csv may
+    // hold either sign (see fpwas_roster_lookup).
     $pdo->exec("UPDATE users SET fp_number = -ABS(fp_number) WHERE fp_number > 0");
     $pdo->exec("UPDATE qsos SET owner_fpn = -ABS(owner_fpn) WHERE owner_fpn > 0");
     $pdo->exec("UPDATE qsos SET fp = '-' || fp WHERE fp <> '' AND fp NOT LIKE '-%' AND CAST(fp AS INTEGER) > 0");
@@ -379,6 +381,9 @@ function fpwas_create_schema(PDO $pdo) {
     $pdo->exec("UPDATE dx_qsos SET fp = '-' || fp WHERE fp <> '' AND fp NOT LIKE '-%' AND CAST(fp AS INTEGER) > 0");
     $pdo->exec("UPDATE applications SET applicant_fpn = -ABS(applicant_fpn) WHERE applicant_fpn > 0");
     $pdo->exec("UPDATE dx_applications SET applicant_fpn = -ABS(applicant_fpn) WHERE applicant_fpn > 0");
+    $pdo->exec("UPDATE special_awards SET applicant_fpn = -ABS(applicant_fpn) WHERE applicant_fpn > 0");
+    $pdo->exec("UPDATE conus_awards SET applicant_fpn = -ABS(applicant_fpn) WHERE applicant_fpn > 0");
+    $pdo->exec("UPDATE members SET fpn = -ABS(fpn) WHERE fpn > 0");
 
     // v4.5: Band is the required field; exact frequency is
     // optional. Add the band column to both log tables when
@@ -632,9 +637,10 @@ function fpwas_normalise_callsign($call) {
 // FP numbers: the club writes them with a minus sign
 // (FP#-6, FP#-616, FP -57 on fpqrp.org), so the system
 // STORES the negative integer and displays it as stored.
-// The roster (members table, members.csv) is the exception:
-// it holds the POSITIVE integer, so every comparison of a
-// stored FP number against the roster uses ABS().
+// Roster sources may hold either sign (the live roster is
+// negative, members.csv is positive), so every comparison
+// of a stored FP number against the roster uses ABS() and
+// matches either sign in SQL.
 // Display: fpwas_fmt_fp(-4286) is "-4286" ('' when blank;
 // it also adds the minus to a legacy positive value).
 // Input: fpwas_parse_fp() accepts an optional leading "-"
@@ -1692,11 +1698,12 @@ function fpwas_notify_admins_dx(PDO $pdo, $app, $level, $levelName, $year = 0) {
     }
     $year = (int)$year;
     $awardLabel = ($year > 0) ? 'DX Award ' . $year : 'DX Award';
-    $subject = 'DX award application: ' . $app['applicant_call'] . ' (FP#' . fpwas_fmt_fp($app['applicant_fpn']) . ') - ' . $levelName . ' (' . (int)$level . ' countries)' . ($year > 0 ? ' - ' . $year : '');
+    $fpLabel = ((int)$app['applicant_fpn'] !== 0) ? 'FP#' . fpwas_fmt_fp($app['applicant_fpn']) : 'Javelina';
+    $subject = 'DX award application: ' . $app['applicant_call'] . ' (' . $fpLabel . ') - ' . $levelName . ' (' . (int)$level . ' countries)' . ($year > 0 ? ' - ' . $year : '');
     $body = "A Flying Pigs member has applied for the $awardLabel.\n\n"
         . 'Callsign: ' . $app['applicant_call'] . "\n"
         . 'Name: ' . $app['applicant_name'] . "\n"
-        . 'FP#: ' . fpwas_fmt_fp($app['applicant_fpn']) . "\n"
+        . 'FP#: ' . (((int)$app['applicant_fpn'] !== 0) ? fpwas_fmt_fp($app['applicant_fpn']) : 'Javelina (no FP number)') . "\n"
         . 'Level: ' . $levelName . ' (' . (int)$level . " countries)\n"
         . ($year > 0 ? 'Year: ' . $year . "\n" : '')
         . 'Applied: ' . gmdate('Y-m-d H:i', (int)$app['applied_at']) . " UTC\n\n"
@@ -1721,17 +1728,18 @@ function fpwas_notify_admins_dx(PDO $pdo, $app, $level, $levelName, $year = 0) {
 
 // Look a member up by callsign + FP number (the pair). Returns
 // the member row, or false when the pair is not on the roster.
-// The roster holds POSITIVE FP numbers; a stored FP number is
-// negative, so the input is compared by absolute value. NOTE:
-// the ABS() must be applied in PHP, not in SQL - a bound
-// parameter inside ABS(fpn) = :f never matches, because PDO
-// binds it as TEXT and SQLite will not coerce a TEXT bound
-// value against a function result (no column affinity).
-// The fpn column itself has INTEGER affinity, so fpn = :f
-// with an abs() value matches.
+// Roster sources hold either sign (live roster negative,
+// members.csv / older local copies positive), so match BOTH
+// signs. NOTE: the ABS() must be applied in PHP, not in SQL -
+// a bound parameter inside ABS(fpn) = :f never matches,
+// because PDO binds it as TEXT and SQLite will not coerce a
+// TEXT bound value against a function result (no column
+// affinity). The fpn column itself has INTEGER affinity, so
+// fpn = :f / fpn = :nf match.
 function fpwas_lookup_member(PDO $pdo, $call, $fp) {
-    $stmt = $pdo->prepare("SELECT * FROM members WHERE callsign = :c AND fpn = :f");
-    $stmt->execute(array(':c' => $call, ':f' => abs((int)$fp)));
+    $fp = abs((int)$fp);
+    $stmt = $pdo->prepare("SELECT * FROM members WHERE callsign = :c AND (fpn = :f OR fpn = :nf)");
+    $stmt->execute(array(':c' => $call, ':f' => $fp, ':nf' => -$fp));
     return $stmt->fetch();
 }
 
@@ -1839,13 +1847,15 @@ function fpwas_roster_lookup_external($path, $call, $fp) {
     }
     try {
         $ext = fpwas_roster_db_open_ro($path);
-        $stmt = $ext->prepare("SELECT fpn, callsign, firstname, state, super FROM members WHERE fpn = :f");
-        $stmt->execute(array(':f' => $fp));
+        // Live roster stores FP numbers negative; older
+        // copies positive - match either sign.
+        $stmt = $ext->prepare("SELECT fpn, callsign, firstname, state, super FROM members WHERE fpn = :f OR fpn = :nf");
+        $stmt->execute(array(':f' => $fp, ':nf' => -$fp));
         while ($row = $stmt->fetch()) {
             list($normCall, $isSk) = fpwas_roster_external_callsign($row['callsign']);
             if ($normCall === $call) {
                 return array(
-                    'fpn' => (int)$row['fpn'],
+                    'fpn' => -abs((int)$row['fpn']),
                     'callsign' => $normCall,
                     'firstname' => strtoupper(trim((string)$row['firstname'])),
                     'state' => strtoupper(trim((string)$row['state'])),
@@ -1880,8 +1890,9 @@ function fpwas_roster_lookup_external($path, $call, $fp) {
 //     members.csv by install.php.
 // Returns array(fpn, callsign, firstname, state, is_sk,
 // is_admin) or false. The callsign is normalised and the FP
-// number is compared by absolute value (the roster holds
-// the positive integer; a stored FP number is negative).
+// number is compared by absolute value (roster sources
+// hold either sign; a stored FP number is negative, and
+// the returned fpn is normalised negative).
 function fpwas_roster_lookup(PDO $pdo, $call, $fp) {
     $call = fpwas_normalise_callsign($call);
     $fp = abs((int)$fp);
@@ -1897,7 +1908,7 @@ function fpwas_roster_lookup(PDO $pdo, $call, $fp) {
         return false;
     }
     return array(
-        'fpn' => (int)$m['fpn'],
+        'fpn' => -abs((int)$m['fpn']),
         'callsign' => $m['callsign'],
         'firstname' => $m['firstname'],
         'state' => $m['state'],
@@ -1938,7 +1949,7 @@ function fpwas_roster_lookup_callsign(PDO $pdo, $call) {
                     continue;
                 }
                 $member = array(
-                    'fpn' => (int)$row['fpn'],
+                    'fpn' => -abs((int)$row['fpn']),
                     'callsign' => $normCall,
                     'firstname' => strtoupper(trim((string)$row['firstname'])),
                     'state' => strtoupper(trim((string)$row['state'])),
@@ -1964,7 +1975,7 @@ function fpwas_roster_lookup_callsign(PDO $pdo, $call) {
         return false;
     }
     return array(
-        'fpn' => (int)$m['fpn'],
+        'fpn' => -abs((int)$m['fpn']),
         'callsign' => $m['callsign'],
         'firstname' => $m['firstname'],
         'state' => $m['state'],
@@ -2000,11 +2011,12 @@ function fpwas_notify_admins(PDO $pdo, $app, $year = 0) {
     }
     $year = (int)$year;
     $awardLabel = ($year > 0) ? 'Worked All States Award ' . $year : 'Worked All States Award';
-    $subject = 'WAS award application: ' . $app['applicant_call'] . ' (FP#' . fpwas_fmt_fp($app['applicant_fpn']) . ')' . ($year > 0 ? ' - ' . $year : '');
+    $fpLabel = ((int)$app['applicant_fpn'] !== 0) ? 'FP#' . fpwas_fmt_fp($app['applicant_fpn']) : 'Javelina';
+    $subject = 'WAS award application: ' . $app['applicant_call'] . ' (' . $fpLabel . ')' . ($year > 0 ? ' - ' . $year : '');
     $body = "A Flying Pigs member has applied for the $awardLabel.\n\n"
         . 'Callsign: ' . $app['applicant_call'] . "\n"
         . 'Name: ' . $app['applicant_name'] . "\n"
-        . 'FP#: ' . fpwas_fmt_fp($app['applicant_fpn']) . "\n"
+        . 'FP#: ' . (((int)$app['applicant_fpn'] !== 0) ? fpwas_fmt_fp($app['applicant_fpn']) : 'Javelina (no FP number)') . "\n"
         . ($year > 0 ? 'Year: ' . $year . "\n" : '')
         . 'Applied: ' . gmdate('Y-m-d H:i', (int)$app['applied_at']) . " UTC\n\n"
         . "Review the 50-state log and approve or reject it here:\n"
@@ -2027,8 +2039,8 @@ function fpwas_notify_admins(PDO $pdo, $app, $year = 0) {
 }
 
 // Is this callsign + FP number on the admin list in config.php?
-// FPWAS_ADMINS holds the positive roster numbers; a stored or
-// session FP number is negative, so the comparison uses ABS().
+// FPWAS_ADMINS holds negative FP numbers; the comparison
+// uses ABS() so a legacy positive config entry still works.
 function fpwas_is_admin_pair($call, $fp) {
     $admins = unserialize(FPWAS_ADMINS);
     foreach ($admins as $pair) {

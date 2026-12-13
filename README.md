@@ -1,6 +1,12 @@
 # Flying Pigs Worked All States (WAS) Award — PHP + SQLite
 
-Version 4.8.0 — Club station W8PIG, Flying Pigs International QRP Club
+Version 4.8.1 — Club station W8PIG, Flying Pigs International QRP Club
+
+**v4.8.1:** FP numbers now display with the negative sign everywhere
+(e.g. FP#-4286, Tess FP#-5173) and are stored negative; a positive FP
+number entered anywhere is converted to negative. Roster lookup accepts
+either sign, so members whose roster row carries a positive number are
+found and normalised. No counting rule changed.
 
 **v4.8.0:** the WAS and DX logs are now **one shared log** — one `qsos` table carries both a state (`spc`) and a country, so a QSO is logged once and counts for both awards when it carries both. The WAS logbook shows the rows with a state and the DX logbook the rows with a country. **One ADIF import fills both logs** — a file with US and DX QSOs is imported once, never twice, and a record with both a state and a country counts for both awards. Existing DX QSOs are merged into the shared log automatically on first load (duplicates removed, DX application snapshots remapped so approved and pending applications still resolve). No counting rule changed, and the cutoff and yearly awards are unchanged.
 
@@ -517,7 +523,7 @@ Download PNG buttons on the certificate page.
 
 ## Upgrading from v4.7.4
 
-- Replace the v4.7.4 files with the v4.8.0 files (keep your `was.sqlite` database — do not
+- Replace the v4.8.0 files with the v4.8.1 files (keep your `was.sqlite` database — do not
   delete it). **No manual database change is needed.** Existing users, QSOs,
   applications and certificates are untouched. **Back up `was.sqlite` before
   upgrading**, as always — the merge below is one-way.

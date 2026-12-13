@@ -225,7 +225,7 @@ if ($isAdmin) {
   <div>
     <h1>Flying Pigs International QRP Club</h1>
     <p class="tagline">Club station W8PIG &mdash; Worked All States Award &mdash; Admin</p>
-    <p class="credit">Graphics: Tess &mdash; K3TEA, FP-5173</p>
+    <p class="credit">Graphics: Tess &mdash; K3TEA, FP#-5173</p>
   </div>
 </div>
 
@@ -255,7 +255,7 @@ if ($isAdmin) {
 </section>
 <?php else: ?>
 <section class="panel">
-  <h2>Admin: <?php echo fpwas_esc(fpwas_me()['call']); ?> (FP# <?php echo fpwas_esc(fpwas_fmt_fp(fpwas_me()['fpn'])); ?>)</h2>
+  <h2>Admin: <?php echo fpwas_esc(fpwas_me()['call']); ?> (<?php echo (int)fpwas_me()['fpn'] !== 0 ? 'FP# ' . fpwas_esc(fpwas_fmt_fp(fpwas_me()['fpn'])) : 'Javelina'; ?>)</h2>
   <p><a href="index.php">&larr; Member logbook</a> &nbsp;|&nbsp;
   <form method="post" action="admin.php" class="inline-form"><input type="hidden" name="action" value="logout"><button type="submit" class="btn btn-small">Log out</button></form></p>
 

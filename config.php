@@ -2,7 +2,9 @@
 // ============================================================
 // Flying Pigs Worked All States (WAS) Award - configuration
 // Edit the values in this file to suit your hosting.
-// Version 4.8.0: the WAS and DX logs are one shared log.
+// Version 4.8.1: FP numbers display and store negative
+// (FP#-4286); positive input is converted. (v4.8.0: the
+// WAS and DX logs are one shared log.)
 // One `qsos` table carries both `spc` and `country`; the
 // WAS logbook shows the rows with a state, the DX logbook
 // the rows with a country, and a row with both counts for
@@ -125,14 +127,14 @@ if (!defined('FPWAS_ROSTER_DB_PATH')) {
 // though he is not on this list (Wayne confirmed 2026-12-04
 // to leave him in). Edit the pairs here to add or remove
 // config-list admins. Each entry is array('CALL', fp_number).
-// The full admin list as of 2026-12-04: N8IE FP-6, KB9BVN
-// FP-57, W0EB FP-616, KF8FCC FP-5200 (roster super), AC9HP
-// FP-4286 (this list).
+// The full admin list as of 2026-12-04: N8IE FP#-6, KB9BVN
+// FP#-57, W0EB FP#-616, KF8FCC FP#-5200 (roster super),
+// AC9HP FP#-4286 (this list). FP numbers are negative.
 define('FPWAS_ADMINS', serialize(array(
-    array('N8IE', 6),      // Dan, Trustee
-    array('KB9BVN', 57),   // Brian, Contest Admin
-    array('W0EB', 616),    // Jim, Editor
-    array('AC9HP', 4286),  // Wayne, award creator
+    array('N8IE', -6),      // Dan, Trustee
+    array('KB9BVN', -57),   // Brian, Contest Admin
+    array('W0EB', -616),    // Jim, Editor
+    array('AC9HP', -4286),  // Wayne, award creator
 )));
 
 // Prefix for certificate numbers: WAS-001, WAS-002, ...
@@ -218,7 +220,7 @@ if (!defined('FPWAS_QRZ_PASSWORD')) { define('FPWAS_QRZ_PASSWORD', ''); }
 if (!defined('FPWAS_QRZ_API_KEY')) { define('FPWAS_QRZ_API_KEY', ''); }
 if (!defined('FPWAS_QRZ_CACHE_DAYS')) { define('FPWAS_QRZ_CACHE_DAYS', 180); }
 if (!defined('FPWAS_QRZ_TIMEOUT')) { define('FPWAS_QRZ_TIMEOUT', 10); }
-if (!defined('FPWAS_QRZ_AGENT')) { define('FPWAS_QRZ_AGENT', 'FlyingPigsWAS/4.8.0'); }
+if (!defined('FPWAS_QRZ_AGENT')) { define('FPWAS_QRZ_AGENT', 'FlyingPigsWAS/4.8.1'); }
 
 // --- Mail -----------------------------------------------------
 // "From" address for the emails this system sends (account

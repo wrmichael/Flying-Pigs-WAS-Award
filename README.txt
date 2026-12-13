@@ -1,7 +1,13 @@
 FLYING PIGS WORKED ALL STATES (WAS) AWARD - PHP + SQLite
-Version 4.8.0
+Version 4.8.1
 Club station W8PIG - Flying Pigs International QRP Club
 ========================================================
+
+v4.8.1: FP numbers now display with the negative sign
+(e.g. FP#-4286, Tess FP#-5173) and are stored negative;
+a positive FP number entered anywhere is converted to
+negative. Roster lookup accepts either sign. No counting
+rule changed.
 
 v4.8.0: the WAS and DX logs are now one shared log - one
 qsos table carries both a state (spc) and a country, so a
@@ -703,7 +709,7 @@ INSTALL
 
 UPGRADING FROM V4.7.4
 ----------------------
-- Replace the v4.7.4 files with the v4.8.0 files (keep your
+- Replace the v4.8.0 files with the v4.8.1 files (keep your
   was.sqlite database - do not delete it). No manual
   database change is needed. Existing users, QSOs,
   applications and certificates are untouched. Back up

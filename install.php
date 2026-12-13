@@ -107,7 +107,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
                     continue;
                 }
                 $insert->execute(array(
-                    ':fpn'   => (int)$row[0],
+                    ':fpn'   => -abs((int)$row[0]), // CSV is positive; stored negative
                     ':call'  => fpwas_normalise_callsign($row[1]),
                     ':name'  => strtoupper(trim($row[2])),
                     ':state' => strtoupper(trim($row[3])),

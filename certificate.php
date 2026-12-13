@@ -119,7 +119,7 @@ function fpwas_cert_body($app, $name, $issued) {
     $h .= '<h1 class="cert-title">Worked All States Award</h1>';
     $h .= '<p class="cert-text">This is to certify that</p>';
     $h .= '<p class="cert-name">' . fpwas_esc($name) . '</p>';
-    $h .= '<p class="cert-call">' . fpwas_esc($app['applicant_call']) . ' &mdash; FP# ' . fpwas_esc(fpwas_fmt_fp($app['applicant_fpn'])) . '</p>';
+    $h .= '<p class="cert-call">' . fpwas_esc($app['applicant_call']) . ((int)$app['applicant_fpn'] !== 0 ? ' &mdash; FP# ' . fpwas_esc(fpwas_fmt_fp($app['applicant_fpn'])) : ' &mdash; Javelina') . '</p>';
     $h .= '<p class="cert-text">has worked all fifty United States on QRP power<br>'
         . 'as a member of the Flying Pigs International QRP Club.</p>';
     $h .= '<p class="cert-no">Certificate No. ' . fpwas_esc($app['cert_number']) . '</p>';
@@ -147,7 +147,7 @@ function fpwas_year_cert_body($app, $name, $issued) {
     $h .= '<h1 class="cert-title">Worked All States Award ' . $year . '</h1>';
     $h .= '<p class="cert-text">This is to certify that</p>';
     $h .= '<p class="cert-name">' . fpwas_esc($name) . '</p>';
-    $h .= '<p class="cert-call">' . fpwas_esc($app['applicant_call']) . ' &mdash; FP# ' . fpwas_esc(fpwas_fmt_fp($app['applicant_fpn'])) . '</p>';
+    $h .= '<p class="cert-call">' . fpwas_esc($app['applicant_call']) . ((int)$app['applicant_fpn'] !== 0 ? ' &mdash; FP# ' . fpwas_esc(fpwas_fmt_fp($app['applicant_fpn'])) : ' &mdash; Javelina') . '</p>';
     $h .= '<p class="cert-text">has worked all fifty United States on QRP power<br>'
         . 'in ' . $year . ' as a member of the Flying Pigs<br>'
         . 'International QRP Club.</p>';
@@ -180,7 +180,7 @@ function fpwas_conus_cert_body($app, $name, $issued) {
     $h .= '<h1 class="cert-title">Worked All CONUS' . ($year > 0 ? ' ' . $year : '') . '</h1>';
     $h .= '<p class="cert-text">This is to certify that</p>';
     $h .= '<p class="cert-name">' . fpwas_esc($name) . '</p>';
-    $h .= '<p class="cert-call">' . fpwas_esc($app['applicant_call']) . ' &mdash; FP# ' . fpwas_esc(fpwas_fmt_fp($app['applicant_fpn'])) . '</p>';
+    $h .= '<p class="cert-call">' . fpwas_esc($app['applicant_call']) . ((int)$app['applicant_fpn'] !== 0 ? ' &mdash; FP# ' . fpwas_esc(fpwas_fmt_fp($app['applicant_fpn'])) : ' &mdash; Javelina') . '</p>';
     $h .= '<p class="cert-text">has worked all forty-eight contiguous United States on QRP power<br>'
         . ($year > 0 ? 'in ' . $year . ' ' : '')
         . 'as a member of the Flying Pigs<br>'
@@ -209,7 +209,7 @@ function fpwas_dx_cert_body($app, $name, $issued) {
     $h .= '<p class="cert-level">' . fpwas_esc($app['level_name']) . ' &mdash; ' . (int)$app['level'] . ' countries</p>';
     $h .= '<p class="cert-text">This is to certify that</p>';
     $h .= '<p class="cert-name">' . fpwas_esc($name) . '</p>';
-    $h .= '<p class="cert-call">' . fpwas_esc($app['applicant_call']) . ' &mdash; FP# ' . fpwas_esc(fpwas_fmt_fp($app['applicant_fpn'])) . '</p>';
+    $h .= '<p class="cert-call">' . fpwas_esc($app['applicant_call']) . ((int)$app['applicant_fpn'] !== 0 ? ' &mdash; FP# ' . fpwas_esc(fpwas_fmt_fp($app['applicant_fpn'])) : ' &mdash; Javelina') . '</p>';
     $h .= '<p class="cert-text">has worked ' . (int)$app['level'] . ' countries outside the United States<br>'
         . 'and Canada on QRP power' . ($year > 0 ? ' in ' . $year : '') . ' as a member of the Flying Pigs<br>'
         . 'International QRP Club.</p>';

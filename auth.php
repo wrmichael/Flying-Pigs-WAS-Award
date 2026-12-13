@@ -82,7 +82,9 @@ function fpwas_sso_adopt() {
     }
     if (empty($_SESSION['fpwas_call'])) {
         $_SESSION['fpwas_call']  = $u['call'];
-        $_SESSION['fpwas_fpn']   = (int)$u['fpn'];
+        // Stored negative; -abs() so a legacy positive
+        // shared key cannot leak into owner_fpn storage.
+        $_SESSION['fpwas_fpn']   = -abs((int)$u['fpn']);
         $_SESSION['fpwas_name']  = isset($u['name']) ? $u['name'] : '';
         $_SESSION['fpwas_email'] = isset($u['email']) ? $u['email'] : '';
     }
@@ -137,7 +139,7 @@ function fpwas_is_admin(PDO $pdo = null) {
 function fpwas_do_login($user) {
     session_regenerate_id(true);
     $_SESSION['fpwas_call']  = $user['callsign'];
-    $_SESSION['fpwas_fpn']   = (int)$user['fp_number'];
+    $_SESSION['fpwas_fpn']   = ((int)$user['fp_number'] === 0) ? 0 : -abs((int)$user['fp_number']);
     $_SESSION['fpwas_name']  = $user['name'];
     $_SESSION['fpwas_email'] = $user['email'];
     // Shared key for single sign-on: the chat reads this
@@ -147,7 +149,7 @@ function fpwas_do_login($user) {
     // the shared key too, so the chat treats it as one.
     $_SESSION['fp_user'] = array(
         'call'        => $user['callsign'],
-        'fpn'         => (int)$user['fp_number'],
+        'fpn'         => ((int)$user['fp_number'] === 0) ? 0 : -abs((int)$user['fp_number']),
         'name'        => $user['name'],
         'email'       => $user['email'],
         'is_javelina' => ((int)$user['fp_number'] === 0) ? 1 : 0,
