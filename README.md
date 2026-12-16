@@ -1,6 +1,18 @@
 # Flying Pigs Worked All States (WAS) Award — PHP + SQLite
 
-Version 4.8.1 — Club station W8PIG, Flying Pigs International QRP Club
+Version 4.9.0 — Club station W8PIG, Flying Pigs International QRP Club
+
+**v4.9.0:** awards are for members. A non-member (Javelina) account can log
+QSOs, import/export ADIF and track progress, but cannot apply for or earn any
+award (WAS, DX, yearly, Golden Pig, Sky Dancers, CONUS) — the Apply buttons are
+replaced with "Awards unlock when you join Flying Pigs" and every apply/approve
+path refuses non-members server-side. On each login (and on session resume) the
+roster is checked: when the callsign has joined, the account converts to a
+member account automatically — FP number set (negative), password and QSOs
+kept, existing QSOs count — with a one-time congratulations banner. Ambiguous
+reissued callsigns and Silent Keys never auto-convert. Two columns
+(`converted_at`, `congrats_seen_at`) are added to `users` automatically on
+first load; no manual migration.
 
 **v4.8.1:** FP numbers now display with the negative sign everywhere
 (e.g. FP#-4286, Tess FP#-5173) and are stored negative; a positive FP
@@ -320,10 +332,11 @@ Download PNG buttons on the certificate page.
   the FP# field blank on "Need a password?" and the system creates a Javelina
   account (stored with FP number 0) — no roster check, but the callsign must NOT be
   on the roster: a roster callsign belongs to a member, who must register with their
-  FP number instead, and a Silent Key callsign is refused. A Javelina account logs
-  QSOs and earns the standard WAS/DX awards exactly like a member account (the
-  member line shows a "Javelina" badge instead of an FP#). It cannot earn the
-  special all-FP awards (Golden Pig, Sky Dancers), which need FP members. "Forgot
+  FP number instead, and a Silent Key callsign is refused. Since v4.9.0 a Javelina
+  account logs QSOs and tracks progress like a member account (the member line
+  shows a "Javelina" badge instead of an FP#), but cannot earn any award until
+  they join Flying Pigs. On login the roster is checked and a joined callsign
+  converts to a member account automatically, log intact. "Forgot
   your password" works the same way — leave FP# blank for a Javelina account.
 - Login is callsign + password. "Forgot your password" asks for the same callsign, FP
   number and email; if they match the account, a fresh random password is emailed and
@@ -523,7 +536,7 @@ Download PNG buttons on the certificate page.
 
 ## Upgrading from v4.7.4
 
-- Replace the v4.8.0 files with the v4.8.1 files (keep your `was.sqlite` database — do not
+- Replace the v4.8.1 files with the v4.9.0 files (keep your `was.sqlite` database — do not
   delete it). **No manual database change is needed.** Existing users, QSOs,
   applications and certificates are untouched. **Back up `was.sqlite` before
   upgrading**, as always — the merge below is one-way.

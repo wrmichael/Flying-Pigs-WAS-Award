@@ -2,6 +2,10 @@
 // ============================================================
 // Flying Pigs Worked All States (WAS) Award - configuration
 // Edit the values in this file to suit your hosting.
+// Version 4.9.0: non-member (Javelina) accounts can use
+// the system but cannot earn awards until they join; on
+// login a roster match converts the account to a member
+// account (QSOs kept, one-time congratulations banner).
 // Version 4.8.1: FP numbers display and store negative
 // (FP#-4286); positive input is converted. (v4.8.0: the
 // WAS and DX logs are one shared log.)
@@ -220,7 +224,7 @@ if (!defined('FPWAS_QRZ_PASSWORD')) { define('FPWAS_QRZ_PASSWORD', ''); }
 if (!defined('FPWAS_QRZ_API_KEY')) { define('FPWAS_QRZ_API_KEY', ''); }
 if (!defined('FPWAS_QRZ_CACHE_DAYS')) { define('FPWAS_QRZ_CACHE_DAYS', 180); }
 if (!defined('FPWAS_QRZ_TIMEOUT')) { define('FPWAS_QRZ_TIMEOUT', 10); }
-if (!defined('FPWAS_QRZ_AGENT')) { define('FPWAS_QRZ_AGENT', 'FlyingPigsWAS/4.8.1'); }
+if (!defined('FPWAS_QRZ_AGENT')) { define('FPWAS_QRZ_AGENT', 'FlyingPigsWAS/4.9.0'); }
 
 // --- Mail -----------------------------------------------------
 // "From" address for the emails this system sends (account

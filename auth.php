@@ -14,8 +14,12 @@
 // the FP# field blank on "Need a password?" and the system
 // creates a Javelina awards account (fp_number = 0, no
 // roster check - the callsign must NOT be on the roster).
-// A Javelina account logs QSOs and earns the standard
-// WAS/DX awards exactly like a member account. It shares
+// Since v4.9.0 a Javelina account logs QSOs and tracks
+// progress like a member account, but cannot earn any
+// award until they join Flying Pigs. On each login (and
+// on session resume) the roster is checked: a match
+// converts the account to a member account, QSOs and
+// all, with a one-time congratulations banner. It shares
 // the same emailed-password login, and the same "Forgot
 // your password" form (leave FP# blank there too).
 // ============================================================
@@ -108,6 +112,43 @@ function fpwas_me() {
     );
 }
 
+// v4.9.0 session resume: an already-logged-in non-member
+// whose callsign has joined the roster converts without
+// re-login. Call after fpwas_db() on entry pages. Returns
+// the congratulations text to show once, or ''.
+function fpwas_session_conversion_check(PDO $pdo) {
+    if (!fpwas_logged_in()) { return ''; }
+    $me = fpwas_me();
+    if ((int)$me['fpn'] === 0) {
+        $user = fpwas_find_user($pdo, $me['call'], 0);
+        if ($user) {
+            list($status, $convUser) = fpwas_maybe_convert_nonmember($pdo, $user);
+            if ($status === 'converted' && $convUser) {
+                $_SESSION['fpwas_fpn'] = -abs((int)$convUser['fp_number']);
+                $_SESSION['fpwas_name'] = $convUser['name'];
+                $_SESSION['fp_user'] = array(
+                    'call' => $convUser['callsign'],
+                    'fpn' => -abs((int)$convUser['fp_number']),
+                    'name' => $convUser['name'],
+                    'email' => $convUser['email'],
+                    'is_javelina' => 0,
+                );
+                $me = fpwas_me();
+            }
+        }
+    }
+    // One-time congratulations banner (persisted flag).
+    if ((int)$me['fpn'] !== 0) {
+        $user = fpwas_find_user($pdo, $me['call'], $me['fpn']);
+        if ($user && (int)$user['converted_at'] > 0 && (int)$user['congrats_seen_at'] === 0) {
+            $stmt = $pdo->prepare("UPDATE users SET congrats_seen_at = :t WHERE id = :id");
+            $stmt->execute(array(':t' => time(), ':id' => (int)$user['id']));
+            return 'Congratulations, ' . $me['call'] . ' - you are now FP ' . fpwas_fmt_fp($me['fpn']) . '. Your account is a member account and your log counts toward awards.';
+        }
+    }
+    return '';
+}
+
 // Logged in AND an admin? Two sources, either one is enough:
 //   - the roster's super flag: the club's main database
 //     (read-only, when FPWAS_ROSTER_DB_PATH is set) or the
@@ -121,7 +162,7 @@ function fpwas_me() {
 // confirmed 2026-12-04 to leave him in).
 // $pdo is needed for the roster lookup; without it only the
 // config list is checked.
-function fpwas_is_admin(PDO $pdo = null) {
+function fpwas_is_admin(?PDO $pdo = null) {
     if (!fpwas_logged_in()) {
         return false;
     }
@@ -188,6 +229,12 @@ function fpwas_auth_post(PDO $pdo, $self) {
             $matched = false;
             foreach (fpwas_find_users_by_call($pdo, $call) as $user) {
                 if (password_verify($password, $user['password_hash'])) {
+                    // v4.9.0: a non-member who has since joined
+                    // converts on login (roster check).
+                    if ((int)$user['fp_number'] === 0) {
+                        list($convStatus, $convUser) = fpwas_maybe_convert_nonmember($pdo, $user);
+                        if ($convStatus === 'converted' && $convUser) { $user = $convUser; }
+                    }
                     fpwas_do_login($user);
                     $matched = true;
                     break;
@@ -251,9 +298,10 @@ function fpwas_auth_post(PDO $pdo, $self) {
                     . "Here is your password for the Flying Pigs Worked All States award logbook.\n\n"
                     . 'Callsign: ' . $call . "\n"
                     . 'Password: ' . $password . "\n\n"
-                    . "You registered as a Javelina (no FP number) - you can log QSOs and earn the\n"
-                    . "standard Worked All States and DX awards. If you are a Flying Pig after all,\n"
-                    . "ask an admin to add your FP number to your account.\n\n"
+                    . "You registered as a Javelina (no FP number) - you can log QSOs and track\n"
+                    . "your progress now. Awards unlock when you join Flying Pigs: after joining,\n"
+                    . "just log in again and your account converts to a member account\n"
+                    . "automatically, with your log intact.\n\n"
                     . "Log in here:\n" . fpwas_base_url() . "/index.php\n\n"
                     . "This password is only for the Worked All States award system.\n"
                     . "Keep it somewhere safe, and do not share it.\n\n"

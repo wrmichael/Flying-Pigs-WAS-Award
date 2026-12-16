@@ -1,6 +1,6 @@
 <?php
 // ============================================================
-// Flying Pigs WAS Award - member logbook + progress (v4.8.1)
+// Flying Pigs WAS Award - member logbook + progress (v4.9.0)
 // Top-level tabs: WAS Award (logbook + US map/summary +
 // apply + holders), DX Award (DX log + world map + apply),
 // ADIF Import / Export. Login is callsign + password. The
@@ -22,6 +22,10 @@ $modes = array('CW', 'SSB', 'AM', 'Digital');
 $bands = fpwas_bands(); // v4.5: Band is the required field, frequency optional
 $errors = array();
 $notice = '';
+// v4.9.0: convert a logged-in non-member who has joined,
+// and collect the one-time congratulations banner.
+$congrats = fpwas_session_conversion_check($pdo);
+if ($congrats !== '') { $notice = $congrats; }
 
 // Validate one QSO's fields. Returns array($clean, $errors).
 function fpwas_validate_qso($in) {
@@ -566,7 +570,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (fpwas_logged_in() && $action === 'apply') {
         $me = fpwas_me();
         $worked = fpwas_worked_states($pdo, $me['call'], $me['fpn']);
-        if (count($worked) < 50) {
+        if (!fpwas_awards_unlocked($me['fpn'])) {
+            $errors[] = fpwas_awards_locked_message();
+        } elseif (count($worked) < 50) {
             $errors[] = 'You have worked ' . count($worked) . ' of 50 states. All 50 are needed before you can apply.';
         } else {
             // v4.7.0: the standard application is year = 0.
@@ -621,7 +627,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $me = fpwas_me();
         $year = (int)(isset($_POST['year']) ? $_POST['year'] : 0);
         $curYear = (int)date('Y');
-        if ($year < 2000 || $year > $curYear) {
+        if (!fpwas_awards_unlocked($me['fpn'])) {
+            $errors[] = fpwas_awards_locked_message();
+        } elseif ($year < 2000 || $year > $curYear) {
             $errors[] = 'That year does not look right - pick a year up to ' . $curYear . '.';
         } else {
             $workedY = fpwas_worked_states_year($pdo, $me['call'], $me['fpn'], $year);
@@ -751,7 +759,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (fpwas_logged_in() && $action === 'dx_apply') {
         $me = fpwas_me();
         $next = fpwas_dx_next_level($pdo, $me['call'], $me['fpn']);
-        if ($next === null) {
+        if (!fpwas_awards_unlocked($me['fpn'])) {
+            $errors[] = fpwas_awards_locked_message();
+        } elseif ($next === null) {
             $errors[] = 'No DX level is ready to apply for yet - work more countries first.';
         } else {
             list($level, $levelName) = $next;
@@ -814,7 +824,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $me = fpwas_me();
         $year = (int)(isset($_POST['year']) ? $_POST['year'] : 0);
         $curYear = (int)date('Y');
-        if ($year < 2000 || $year > $curYear) {
+        if (!fpwas_awards_unlocked($me['fpn'])) {
+            $errors[] = fpwas_awards_locked_message();
+        } elseif ($year < 2000 || $year > $curYear) {
             $errors[] = 'That year does not look right - pick a year up to ' . $curYear . '.';
         } else {
             $nextY = fpwas_dx_next_level_year($pdo, $me['call'], $me['fpn'], $year);
@@ -1384,7 +1396,7 @@ $yearConusHolders = $pdo->query(
   </form>
   <h3>Need a password?</h3>
   <p>First time here? Enter your callsign, FP number and email address. The system checks the pair against the club roster and emails you a random password. The password is never shown on screen. Your FP number may be entered with its minus sign, e.g. -4286, or without it &mdash; the club writes FP numbers with a minus (FP#-4286).</p>
-  <p><strong>No FP number?</strong> Leave the FP# field blank. You will get a <strong>Javelina</strong> account (the club's word for a station that is not a Flying Pig) and can still log QSOs and earn the standard Worked All States and DX awards. A callsign that is on the club roster cannot register as a Javelina &mdash; enter your FP number instead.</p>
+  <p><strong>No FP number?</strong> Leave the FP# field blank. You will get a <strong>Javelina</strong> account (the club's word for a station that is not a Flying Pig) and can log QSOs and track your progress right away. <strong>Awards unlock when you join Flying Pigs</strong> &mdash; after joining, log in again and your account converts to a member account automatically, with your log intact. A callsign that is on the club roster cannot register as a Javelina &mdash; enter your FP number instead.</p>
   <form method="post" action="index.php" class="login-form">
     <input type="hidden" name="action" value="request_password">
     <label>Callsign <input name="callsign" type="text" autocomplete="off" autocapitalize="characters" required></label>
@@ -1410,6 +1422,7 @@ $yearConusHolders = $pdo->query(
     <li><strong>Yearly WAS (WAS-2026, WAS-2027, &hellip;):</strong> work all 50 states with QSOs dated within one calendar year, and apply for that year's award. The yearly award counts only QSOs from that year, and the 8 December 2026 cutoff does not apply to it &mdash; a QSO from March 2026 counts for WAS-2026. One QSO can count toward several awards at once. The yearly <strong>Golden Pig</strong> goes to a member who works all 50 states in a year with FP members only. The yearly <strong>DX Award</strong> (DX-2026, &hellip;) and yearly <strong>Sky Dancers</strong> work the same way, by year.</li>
     <li>A station with no FP number is a <strong>Javelina</strong> (the club's word for a station that is not a Flying Pig). A Javelina QSO is logged and it counts toward the award.</li>
     <li>Tick the Conf box on a QSO once you have confirmed it. Conf does not change the count &mdash; the admin is the final check.</li>
+    <li><strong>Awards are for Flying Pig members.</strong> A Javelina account can log QSOs and track progress, but cannot apply for or earn an award until its owner joins the club &mdash; then the account converts automatically on the next login and the existing log counts.</li>
     <li>When all 50 states are worked, apply for the award. An admin reviews your log and, once approved, you collect a printable certificate here. If every one of your 50 counting QSOs was with an FP member, the <strong>Golden Pig</strong> certificate (WAS-GP-001, WAS-GP-002, &hellip;) is issued with it.</li>
     <li>The <strong>DX Award</strong> (DX Award tab, once you are logged in) works the same way for stations outside the US and Canada: log DX QSOs with a Country, work distinct countries, and apply for the Piglet (10), Hog (25), Boar (50) and Flying Pig (100) levels in turn. A DX level reached with FP members also earns the <strong>Sky Dancers</strong> certificate (DX-SD-001, DX-SD-002, &hellip;).</li>
   </ul>
@@ -1672,7 +1685,9 @@ $yearConusHolders = $pdo->query(
   </div>
   <p class="fine">A state counts when a logged QSO has that SPC &mdash; an FP number is optional. DC counts as Maryland. A QSO with no FP number is a Javelina &mdash; it counts toward the award. Conf (&#10003;) is shown for your records and the admin &mdash; it does not change the count.</p>
 
-  <?php if (count($worked) >= 50 && (!$myApp || $myApp['status'] === 'rejected')): ?>
+  <?php if ((int)$me['fpn'] === 0): ?>
+    <div class="notice box"><p><strong>Awards unlock when you join Flying Pigs.</strong> Keep logging &mdash; your QSOs are saved and count once you are a member. After joining, log in again and your account converts automatically.</p></div>
+  <?php elseif (count($worked) >= 50 && (!$myApp || $myApp['status'] === 'rejected')): ?>
     <form method="post" action="index.php" onsubmit="return confirm('Apply for the Worked All States Award with your current 50-state log?');">
       <input type="hidden" name="action" value="apply">
       <button type="submit" class="btn btn-big">Apply for the Worked All States Award</button>
@@ -1945,7 +1960,9 @@ $yearConusHolders = $pdo->query(
     <strong><?php echo $dxFpCount; ?></strong> of those with an FP# &nbsp;&middot;&nbsp;
     <strong><?php echo $dxConfirmed; ?></strong> of those confirmed.
   </p>
-  <?php if ($dxNextLevel !== null && (!$myDxApp || $myDxApp['status'] !== 'pending')): ?>
+  <?php if ((int)$me['fpn'] === 0): ?>
+    <div class="notice box"><p><strong>Awards unlock when you join Flying Pigs.</strong> Keep logging &mdash; your QSOs are saved and count once you are a member. After joining, log in again and your account converts automatically.</p></div>
+  <?php elseif ($dxNextLevel !== null && (!$myDxApp || $myDxApp['status'] !== 'pending')): ?>
     <p><strong>Next level: <?php echo fpwas_esc($dxNextLevel[1]); ?> &mdash; <?php echo (int)$dxNextLevel[0]; ?> countries.</strong> You have <?php echo $dxCount; ?>, so <?php echo max(0, (int)$dxNextLevel[0] - $dxCount); ?> more to go.</p>
     <?php if ($dxFpCount >= (int)$dxNextLevel[0]): ?>
       <div class="notice box"><p><strong>&#9733; You qualify for Sky Dancers too!</strong> You have worked <?php echo $dxFpCount; ?> countries with FP members &mdash; more than the <?php echo (int)$dxNextLevel[0]; ?> needed for <?php echo fpwas_esc($dxNextLevel[1]); ?>. When an admin approves your application, the Sky Dancers certificate is issued with it.</p></div>
@@ -2157,7 +2174,9 @@ $yearConusHolders = $pdo->query(
   <?php elseif ($yearWorkedCount >= 50): ?>
     <p><strong>You qualify for the WAS-<?php echo $selYear; ?> award.</strong> Work an FP member in the states without one to also earn the Golden Pig <?php echo $selYear; ?>.</p>
   <?php endif; ?>
-  <?php if ($yearWorkedCount >= 50 && (!$myYearApp || $myYearApp['status'] === 'rejected')): ?>
+  <?php if ((int)$me['fpn'] === 0): ?>
+    <div class="notice box"><p><strong>Awards unlock when you join Flying Pigs.</strong> Keep logging &mdash; your QSOs are saved and count once you are a member. After joining, log in again and your account converts automatically.</p></div>
+  <?php elseif ($yearWorkedCount >= 50 && (!$myYearApp || $myYearApp['status'] === 'rejected')): ?>
     <form method="post" action="index.php" onsubmit="return confirm('Apply for the Worked All States Award <?php echo $selYear; ?> with your <?php echo $selYear; ?> log?');">
       <input type="hidden" name="action" value="apply_year">
       <input type="hidden" name="year" value="<?php echo $selYear; ?>">
@@ -2248,7 +2267,9 @@ $yearConusHolders = $pdo->query(
     $dxYearFpCount = fpwas_count_with_fp($dxWorkedYear);
   ?>
   <p class="summary-line"><strong>DX-<?php echo $selYear; ?>: <?php echo $dxYearCount; ?> countries</strong> &nbsp;&middot;&nbsp; <strong><?php echo $dxYearFpCount; ?></strong> of those with an FP#.</p>
-  <?php if ($dxNextLevelYear !== null && (!$myYearDxApp || $myYearDxApp['status'] !== 'pending')): ?>
+  <?php if ((int)$me['fpn'] === 0): ?>
+    <div class="notice box"><p><strong>Awards unlock when you join Flying Pigs.</strong> Keep logging &mdash; your QSOs are saved and count once you are a member. After joining, log in again and your account converts automatically.</p></div>
+  <?php elseif ($dxNextLevelYear !== null && (!$myYearDxApp || $myYearDxApp['status'] !== 'pending')): ?>
     <p><strong>Next level in <?php echo $selYear; ?>: <?php echo fpwas_esc($dxNextLevelYear[1]); ?> &mdash; <?php echo (int)$dxNextLevelYear[0]; ?> countries.</strong> You have <?php echo $dxYearCount; ?>, so <?php echo max(0, (int)$dxNextLevelYear[0] - $dxYearCount); ?> more to go.</p>
     <?php if ($dxYearFpCount >= (int)$dxNextLevelYear[0]): ?>
       <div class="notice box"><p><strong>&#9733; You qualify for Sky Dancers <?php echo $selYear; ?> too!</strong> You have worked <?php echo $dxYearFpCount; ?> countries in <?php echo $selYear; ?> with FP members &mdash; more than the <?php echo (int)$dxNextLevelYear[0]; ?> needed for <?php echo fpwas_esc($dxNextLevelYear[1]); ?>. When an admin approves your application, the Sky Dancers <?php echo $selYear; ?> certificate is issued with it.</p></div>

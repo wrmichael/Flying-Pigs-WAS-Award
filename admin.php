@@ -23,6 +23,8 @@ $pdo = fpwas_db();
 $states = fpwas_us_states();
 $errors = array();
 $notice = '';
+$congrats = fpwas_session_conversion_check($pdo);
+if ($congrats !== '') { $notice = $congrats; }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     list($authErrs, $authNotice) = fpwas_auth_post($pdo, 'admin.php');
@@ -46,6 +48,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             if ($app['status'] !== 'pending') {
                 throw new RuntimeException('That application is no longer pending (status: ' . $app['status'] . ').');
+            }
+            if ((int)$app['applicant_fpn'] === 0) {
+                throw new RuntimeException('That applicant is not a Flying Pig member (no FP number) - awards unlock when they join. Do not approve until the account has converted.');
             }
             $cert = ((int)$app['year'] > 0)
                 ? fpwas_year_next_cert_number($pdo, (int)$app['year'])
@@ -76,7 +81,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($pdo->inTransaction()) { $pdo->rollBack(); }
             $errors[] = $e->getMessage();
         }
-        header('Location: admin.php?notice=' . urlencode($notice));
+        header('Location: admin.php?notice=' . urlencode($notice !== '' ? $notice : implode(' ', $errors)));
         exit;
     } elseif (fpwas_is_admin($pdo) && $action === 'reject') {
         $id = (int)(isset($_POST['id']) ? $_POST['id'] : 0);
@@ -101,7 +106,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $notice = 'Application from ' . $app['applicant_call'] . ' rejected.';
             }
         }
-        header('Location: admin.php?notice=' . urlencode($notice));
+        header('Location: admin.php?notice=' . urlencode($notice !== '' ? $notice : implode(' ', $errors)));
         exit;
     } elseif (fpwas_is_admin($pdo) && $action === 'dx_approve') {
         $id = (int)(isset($_POST['id']) ? $_POST['id'] : 0);
@@ -116,6 +121,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             if ($app['status'] !== 'pending') {
                 throw new RuntimeException('That DX application is no longer pending (status: ' . $app['status'] . ').');
+            }
+            if ((int)$app['applicant_fpn'] === 0) {
+                throw new RuntimeException('That applicant is not a Flying Pig member (no FP number) - awards unlock when they join. Do not approve until the account has converted.');
             }
             $cert = ((int)$app['year'] > 0)
                 ? fpwas_dx_year_next_cert_number($pdo, (int)$app['year'])
@@ -145,7 +153,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($pdo->inTransaction()) { $pdo->rollBack(); }
             $errors[] = $e->getMessage();
         }
-        header('Location: admin.php?notice=' . urlencode($notice));
+        header('Location: admin.php?notice=' . urlencode($notice !== '' ? $notice : implode(' ', $errors)));
         exit;
     } elseif (fpwas_is_admin($pdo) && $action === 'dx_reject') {
         $id = (int)(isset($_POST['id']) ? $_POST['id'] : 0);
@@ -170,7 +178,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $notice = 'DX application from ' . $app['applicant_call'] . ' rejected.';
             }
         }
-        header('Location: admin.php?notice=' . urlencode($notice));
+        header('Location: admin.php?notice=' . urlencode($notice !== '' ? $notice : implode(' ', $errors)));
         exit;
     }
 }

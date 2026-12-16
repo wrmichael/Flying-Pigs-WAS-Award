@@ -1,7 +1,15 @@
 FLYING PIGS WORKED ALL STATES (WAS) AWARD - PHP + SQLite
-Version 4.8.1
+Version 4.9.0
 Club station W8PIG - Flying Pigs International QRP Club
 ========================================================
+
+v4.9.0: awards are for members. Non-member (Javelina)
+accounts can log QSOs and track progress but cannot earn
+any award until they join Flying Pigs; on login after
+joining, the account converts to a member account
+automatically, log intact, with a one-time
+congratulations banner. Two users columns are added
+automatically; no manual migration.
 
 v4.8.1: FP numbers now display with the negative sign
 (e.g. FP#-4286, Tess FP#-5173) and are stored negative;
@@ -709,7 +717,7 @@ INSTALL
 
 UPGRADING FROM V4.7.4
 ----------------------
-- Replace the v4.8.0 files with the v4.8.1 files (keep your
+- Replace the v4.8.1 files with the v4.9.0 files (keep your
   was.sqlite database - do not delete it). No manual
   database change is needed. Existing users, QSOs,
   applications and certificates are untouched. Back up

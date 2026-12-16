@@ -346,9 +346,10 @@ function fpwas_create_schema(PDO $pdo) {
     // number), created when the FP# field is left blank on
     // "Need a password?" - the callsign must NOT be on the
     // roster (a roster callsign registers as a member, with
-    // its FP number). Javelina accounts log QSOs and earn
-    // the standard WAS/DX awards exactly like member
-    // accounts; they cannot earn the special all-FP awards.
+    // its FP number). Since v4.9.0 Javelina accounts log
+    // QSOs and track progress like member accounts, but
+    // cannot earn any award until they join Flying Pigs;
+    // a roster match on login converts the account.
     $pdo->exec("CREATE TABLE IF NOT EXISTS users (
         id            INTEGER PRIMARY KEY AUTOINCREMENT,
         callsign      TEXT NOT NULL,
@@ -358,6 +359,8 @@ function fpwas_create_schema(PDO $pdo) {
         password_hash TEXT NOT NULL,
         created_at    INTEGER NOT NULL,
         updated_at    INTEGER NOT NULL,
+        converted_at  INTEGER NOT NULL DEFAULT 0,
+        congrats_seen_at INTEGER NOT NULL DEFAULT 0,
         UNIQUE(callsign, fp_number)
     )");
     $pdo->exec("CREATE INDEX IF NOT EXISTS idx_users_callsign ON users(callsign)");
@@ -403,6 +406,26 @@ function fpwas_create_schema(PDO $pdo) {
     // existing users, QSOs and applications are untouched
     // (a standard application's year is 0 by default).
     fpwas_migrate_year_column($pdo);
+
+    // v4.9.0: non-member (Javelina) accounts can use the
+    // system but cannot earn awards until they join; on
+    // login a roster match converts the account (see
+    // fpwas_maybe_convert_nonmember). converted_at /
+    // congrats_seen_at drive the one-time congratulations
+    // banner. Automatic, idempotent column add.
+    fpwas_migrate_conversion_columns($pdo);
+}
+
+function fpwas_migrate_conversion_columns(PDO $pdo) {
+    $cols = $pdo->query("PRAGMA table_info(users)")->fetchAll();
+    $have = array();
+    foreach ($cols as $c) { $have[strtolower($c['name'])] = true; }
+    if (empty($have['converted_at'])) {
+        $pdo->exec("ALTER TABLE users ADD COLUMN converted_at INTEGER NOT NULL DEFAULT 0");
+    }
+    if (empty($have['congrats_seen_at'])) {
+        $pdo->exec("ALTER TABLE users ADD COLUMN congrats_seen_at INTEGER NOT NULL DEFAULT 0");
+    }
 }
 
 // v4.7.0 migration: add a `year` column to applications,
@@ -1593,6 +1616,12 @@ function fpwas_conus_awards(PDO $pdo, $year = null) {
 // UNIQUE(applicant_call, applicant_fpn, year) keeps a
 // double issue from ever creating two rows.
 function fpwas_maybe_issue_conus(PDO $pdo, $ownerCall, $ownerFpn, $name, $year = 0) {
+    // v4.9.0: non-members (fp_number 0) cannot earn awards,
+    // CONUS included. Progress still shows; the award is
+    // issued on a later visit once they are a member.
+    if ((int)$ownerFpn === 0) {
+        return false;
+    }
     $year = (int)$year;
     $row = fpwas_my_conus_award($pdo, $ownerCall, $ownerFpn, $year);
     if ($row) {
@@ -1982,6 +2011,119 @@ function fpwas_roster_lookup_callsign(PDO $pdo, $call) {
         'is_sk' => (int)$m['is_sk'],
         'is_admin' => (int)$m['is_admin'],
     );
+}
+
+
+// ALL roster rows for one callsign (v4.9.0), same source
+// rules as fpwas_roster_lookup_callsign but returning every
+// match, so conversion can refuse ambiguous reissued calls.
+function fpwas_roster_matches_callsign(PDO $pdo, $call) {
+    $call = fpwas_normalise_callsign($call);
+    if ($call === '') { return array(); }
+    $out = array();
+    $ext = fpwas_roster_db_path();
+    if ($ext !== '') {
+        try {
+            $db = fpwas_roster_db_open_ro($ext);
+            $stmt = $db->prepare("SELECT fpn, callsign, firstname, state, super FROM members WHERE callsign LIKE :c");
+            $stmt->execute(array(':c' => $call . '%'));
+            while ($row = $stmt->fetch()) {
+                list($normCall, $isSk) = fpwas_roster_external_callsign($row['callsign']);
+                if ($normCall !== $call) { continue; }
+                $out[] = array(
+                    'fpn' => -abs((int)$row['fpn']), 'callsign' => $normCall,
+                    'firstname' => strtoupper(trim((string)$row['firstname'])),
+                    'state' => strtoupper(trim((string)$row['state'])),
+                    'is_sk' => $isSk ? 1 : 0,
+                    'is_admin' => ((int)$row['super'] === 1) ? 1 : 0,
+                );
+            }
+        } catch (Exception $e) { return array(); }
+        return $out;
+    }
+    $stmt = $pdo->prepare("SELECT * FROM members WHERE UPPER(callsign) = :c");
+    $stmt->execute(array(':c' => $call));
+    foreach ($stmt->fetchAll() as $m) {
+        $out[] = array(
+            'fpn' => -abs((int)$m['fpn']), 'callsign' => strtoupper($m['callsign']),
+            'firstname' => $m['firstname'], 'state' => $m['state'],
+            'is_sk' => (int)$m['is_sk'], 'is_admin' => (int)$m['is_admin'],
+        );
+    }
+    return $out;
+}
+
+// v4.9.0: awards are for members. A non-member account
+// (fp_number 0) may log and track progress, but every
+// apply/earn path checks this server-side.
+function fpwas_awards_unlocked($fpn) {
+    return (int)$fpn !== 0;
+}
+function fpwas_awards_locked_message() {
+    return 'Awards unlock when you join Flying Pigs. Your log is saved and counts once you are a member - log in again after joining and your account converts automatically.';
+}
+
+// v4.9.0 conversion: if $user is a non-member account and
+// the roster now holds exactly one living member with that
+// callsign, convert the account in place: FP number set
+// (negative), QSOs re-owned to the member pair so they
+// count, pending applications follow, password/email kept.
+// Returns array(status, user): status is 'converted',
+// 'not_member', 'sk_only', 'ambiguous', 'conflict' or
+// 'already_member'. Never converts to an SK holder, never
+// guesses between multiple living matches, and never
+// merges into an existing member account (conflict is
+// left for an admin).
+function fpwas_maybe_convert_nonmember(PDO $pdo, $user) {
+    if (!$user || (int)$user['fp_number'] !== 0) {
+        return array('already_member', $user);
+    }
+    $call = strtoupper((string)$user['callsign']);
+    $matches = fpwas_roster_matches_callsign($pdo, $call);
+    $living = array();
+    $seenFpn = array();
+    foreach ($matches as $m) {
+        if ((int)$m['is_sk'] === 1) { continue; }
+        if (isset($seenFpn[$m['fpn']])) { continue; }
+        $seenFpn[$m['fpn']] = true;
+        $living[] = $m;
+    }
+    if (empty($living)) {
+        return array(empty($matches) ? 'not_member' : 'sk_only', $user);
+    }
+    if (count($living) > 1) {
+        return array('ambiguous', $user);
+    }
+    $member = $living[0];
+    $fpn = -abs((int)$member['fpn']);
+    if (fpwas_find_user($pdo, $call, $fpn)) {
+        return array('conflict', $user);
+    }
+    $now = time();
+    $own = !$pdo->inTransaction();
+    if ($own) { $pdo->beginTransaction(); }
+    try {
+        $name = trim((string)$user['name']) !== '' ? $user['name'] : $member['firstname'];
+        $stmt = $pdo->prepare("UPDATE users SET fp_number = :f, name = :n, converted_at = :t, congrats_seen_at = 0, updated_at = :t WHERE id = :id AND fp_number = 0");
+        $stmt->execute(array(':f' => $fpn, ':n' => $name, ':t' => $now, ':id' => (int)$user['id']));
+        if ($stmt->rowCount() < 1) {
+            if ($own) { $pdo->rollBack(); }
+            return array('already_member', fpwas_find_user($pdo, $call, $fpn));
+        }
+        foreach (array('qsos', 'dx_qsos') as $t) {
+            $s = $pdo->prepare("UPDATE $t SET owner_fpn = :f WHERE owner_call = :c AND owner_fpn = 0");
+            $s->execute(array(':f' => $fpn, ':c' => $call));
+        }
+        foreach (array('applications', 'dx_applications') as $t) {
+            $s = $pdo->prepare("UPDATE $t SET applicant_fpn = :f, applicant_name = :n WHERE applicant_call = :c AND applicant_fpn = 0 AND status = 'pending'");
+            $s->execute(array(':f' => $fpn, ':n' => $name, ':c' => $call));
+        }
+        if ($own) { $pdo->commit(); }
+    } catch (Exception $e) {
+        if ($own && $pdo->inTransaction()) { $pdo->rollBack(); }
+        return array('conflict', $user);
+    }
+    return array('converted', fpwas_find_user($pdo, $call, $fpn));
 }
 
 // All award accounts holding one callsign (a reissued call
